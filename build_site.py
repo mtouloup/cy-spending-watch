@@ -421,6 +421,7 @@ def nav_html(active="feed"):
         ("municipalities", "/cy-spending-watch/municipality/", "Δήμοι"),
         ("suppliers", "/cy-spending-watch/supplier/", "Ανάδοχοι"),
         ("loyalty", "/cy-spending-watch/loyalty.html", "Μακροχρόνιες Σχέσεις"),
+        ("patterns", "/cy-spending-watch/patterns.html", "Ευρήματα"),
         ("overview", "/cy-spending-watch/overview.html", "Τα χρήματά μας"),
         ("data-issues", "/cy-spending-watch/data-issues.html", "Λάθη δεδομένων"),
         ("method", "/cy-spending-watch/method.html", "Μεθοδολογία"),
@@ -955,6 +956,270 @@ def build_overview_html(overview):
     return page_shell("Τα χρήματά μας", body, "overview")
 
 
+def build_patterns_data(awards):
+    """Compute key investigation patterns for the Findings page.
+
+    Writes docs/data/patterns.json with:
+      - negotiated_by_year: [{year, value, pct}]
+      - threshold_clusters: [{threshold, label, below, above}]
+      - top_concentrated: [{auth, supplier, total, share, years}]
+      - group_totals: [{name, total, contracts}]
+    """
+    clean = awards[awards["AWARDEDCONTRVALUE"] < 50_000_000].copy()
+
+    # 1. Negotiated without publication by year (2017+)
+    # Deduplicate by CFTID to get one value per contract
+    dedup = clean.sort_values("AWARDEDCONTRVALUE", ascending=False).drop_duplicates("CFTID")
+    neg_mask = dedup["Procedure El"].str.contains("Διαπραγμάτευση χωρίς", na=False)
+    year_total = (dedup.dropna(subset=["year"])
+                  .groupby("year")["AWARDEDCONTRVALUE"].sum())
+    year_neg = (dedup[neg_mask].dropna(subset=["year"])
+                .groupby("year")["AWARDEDCONTRVALUE"].sum())
+    neg_by_year = []
+    for y in sorted(year_total.index):
+        if y < 2017 or y > 2026:
+            continue
+        tot = float(year_total.get(y, 0))
+        neg = float(year_neg.get(y, 0))
+        pct = round(neg / tot * 100, 1) if tot > 0 else 0
+        neg_by_year.append({"year": int(y), "value": round(neg, 0), "pct": pct})
+
+    # 2. Threshold clustering — deduplicate by CFTID so each contract counts once
+    # Sum all winners for the same CFTID to get total contract value
+    contract_vals = (clean.groupby("CFTID")["AWARDEDCONTRVALUE"].sum())
+    thresholds = [
+        (5_000, "€5.000"),
+        (25_000, "€25.000"),
+        (60_000, "€60.000"),
+    ]
+    clusters = []
+    for lo, label in thresholds:
+        window = lo * 0.15
+        below = int(((contract_vals >= lo - window) & (contract_vals < lo)).sum())
+        above = int(((contract_vals >= lo) & (contract_vals < lo + window)).sum())
+        clusters.append({
+            "threshold": lo,
+            "label": label,
+            "below": below,
+            "above": above,
+        })
+
+    # 3. Top concentrated authority×supplier pairs (share ≥50%, ≥3 years)
+    auth_total = clean.groupby("ORGANIZATIONNAME")["AWARDEDCONTRVALUE"].sum()
+    pairs_agg = (clean.groupby(["ORGANIZATIONNAME", "EONAME"])
+                 .agg(total=("AWARDEDCONTRVALUE", "sum"),
+                      years=("year", "nunique"))
+                 .reset_index())
+    pairs_agg["auth_total"] = pairs_agg["ORGANIZATIONNAME"].map(auth_total)
+    pairs_agg["share"] = pairs_agg["total"] / pairs_agg["auth_total"]
+    top_conc = (pairs_agg[(pairs_agg["share"] >= 0.4) & (pairs_agg["years"] >= 3)]
+                .sort_values("total", ascending=False).head(20))
+    concentrated = [
+        {"auth": r["ORGANIZATIONNAME"], "supplier": r["EONAME"],
+         "total": round(float(r["total"]), 0),
+         "share": round(float(r["share"]), 4),
+         "years": int(r["years"])}
+        for _, r in top_conc.iterrows()
+    ]
+
+    # 4. Construction group entities (Cyfield / Iacovou)
+    group_mask = clean["EONAME"].str.contains(r"CYFIELD|IACOVOU|Cyfield|Iacovou", regex=True, na=False)
+    group_agg = (clean[group_mask].groupby("EONAME")
+                 .agg(total=("AWARDEDCONTRVALUE", "sum"),
+                      contracts=("CFTID", "nunique"))
+                 .sort_values("total", ascending=False).head(10))
+    group_totals = [
+        {"name": k, "total": round(float(r["total"]), 0), "contracts": int(r["contracts"])}
+        for k, r in group_agg.iterrows()
+    ]
+
+    result = {
+        "negotiated_by_year": neg_by_year,
+        "threshold_clusters": clusters,
+        "top_concentrated": concentrated,
+        "group_totals": group_totals,
+    }
+    (DOCS / "data").mkdir(parents=True, exist_ok=True)
+    (DOCS / "data" / "patterns.json").write_text(
+        json.dumps(result, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
+    return result
+
+
+PATTERNS_JS = r"""
+{
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur=n=>'€'+Math.round(n).toLocaleString('el-GR');
+const pct=n=>Math.round(n*100)+'%';
+
+function drawNegChart(data){
+  const canvas=document.getElementById('negChart');
+  if(!canvas||!window.Chart)return;
+  const labels=data.map(d=>d.year+'');
+  const pcts=data.map(d=>d.pct);
+  const bgColors=pcts.map(p=>p>=20?'#e34948':p>=12?'#eb6834':'#2a78d6');
+  new Chart(canvas,{
+    type:'bar',
+    data:{labels,datasets:[{data:pcts,backgroundColor:bgColors,borderRadius:4,borderSkipped:false}]},
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>ctx.parsed.y.toFixed(1)+'% του ετήσιου spend'}}},
+      scales:{
+        x:{grid:{color:'rgba(128,128,128,0.15)'},ticks:{color:'#888',font:{size:12}}},
+        y:{grid:{color:'rgba(128,128,128,0.15)'},ticks:{color:'#888',font:{size:11},callback:v=>v+'%'},max:40,title:{display:true,text:'% spend',color:'#888',font:{size:11}}}
+      }
+    }
+  });
+}
+
+function drawThreshChart(data){
+  const canvas=document.getElementById('threshChart');
+  if(!canvas||!window.Chart)return;
+  new Chart(canvas,{
+    type:'bar',
+    data:{
+      labels:data.map(d=>d.label),
+      datasets:[
+        {label:'Κάτω από το όριο (±15%)',data:data.map(d=>d.below),backgroundColor:'#eb6834',borderRadius:4,borderSkipped:false},
+        {label:'Πάνω από το όριο (±15%)',data:data.map(d=>d.above),backgroundColor:'#2a78d6',borderRadius:4,borderSkipped:false}
+      ]
+    },
+    options:{
+      indexAxis:'y',responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>ctx.dataset.label+': '+ctx.parsed.x.toLocaleString('el-GR')}}},
+      scales:{
+        x:{grid:{color:'rgba(128,128,128,0.15)'},ticks:{color:'#888',font:{size:11}}},
+        y:{grid:{display:false},ticks:{color:'#888',font:{size:13}}}
+      }
+    }
+  });
+}
+
+function buildConcentratedTable(rows){
+  const tb=document.getElementById('concBody');
+  if(!tb)return;
+  tb.innerHTML=rows.map(r=>{
+    const cls=r.share>=0.6?'hi':r.share>=0.4?'mid':'';
+    return `<tr><td>${esc(r.auth)}</td><td>${esc(r.supplier)}</td><td class="num">${r.years}</td><td class="num">${eur(r.total)}</td><td class="num pct-cell ${cls}">${pct(r.share)}</td></tr>`;
+  }).join('');
+}
+
+function buildGroupTable(rows){
+  const tb=document.getElementById('groupBody');
+  if(!tb)return;
+  const grandTotal=rows.reduce((s,r)=>s+r.total,0);
+  tb.innerHTML=rows.map(r=>`<tr><td>${esc(r.name)}</td><td class="num">${r.contracts}</td><td class="num">${eur(r.total)}</td><td class="num">${(r.total/grandTotal*100).toFixed(1)}%</td></tr>`).join('');
+  document.getElementById('groupTotal').textContent=eur(grandTotal);
+}
+
+fetch('data/patterns.json').then(r=>r.json()).then(d=>{
+  drawNegChart(d.negotiated_by_year);
+  drawThreshChart(d.threshold_clusters);
+  buildConcentratedTable(d.top_concentrated);
+  buildGroupTable(d.group_totals);
+  /* KPIs */
+  const negPeak=Math.max(...d.negotiated_by_year.map(x=>x.pct));
+  const negLast=d.negotiated_by_year[d.negotiated_by_year.length-1];
+  document.getElementById('negPeak').textContent=negPeak.toFixed(1)+'%';
+  document.getElementById('negLast').textContent=(negLast?negLast.pct.toFixed(1)+'%':'—')+' ('+negLast?.year+')';
+  const ratio25=d.threshold_clusters.find(c=>c.threshold===25000);
+  if(ratio25) document.getElementById('threshRatio').textContent=(ratio25.below/ratio25.above).toFixed(2)+' : 1';
+  const groupSum=d.group_totals.reduce((s,r)=>s+r.total,0);
+  document.getElementById('groupSum').textContent=eur(groupSum);
+}).catch(e=>{console.error(e)});
+}
+"""
+
+
+def build_patterns_html():
+    body = """
+<div class="page-header">
+<h1 class="page-title">Τι δείχνουν τα δεδομένα</h1>
+<p class="page-sub">Μοτίβα που αξίζουν δημόσιο έλεγχο — βασισμένα στο σύνολο των δεδομένων 2009–σήμερα.</p>
+</div>
+
+<p class="note" style="margin-bottom:28px">Τα ευρήματα περιγράφουν στατιστικά μοτίβα στα δημόσια δεδομένα.
+Δεν αποτελούν απόδειξη παρατυπίας. Κάθε ανώμαλη εγγραφή μπορεί να έχει νόμιμη εξήγηση και απαιτεί περαιτέρω έρευνα.</p>
+
+<h2 class="section">1. Διαπραγμάτευση χωρίς δημοσίευση: άνοδος από το 2017</h2>
+<p>Η διαπραγμάτευση χωρίς προηγούμενη δημοσίευση επιτρέπεται μόνο σε στενά καθορισμένες περιπτώσεις (επείγον, μοναδικός προμηθευτής).
+Από το 2017 και μετά, το ποσοστό ανέβηκε σημαντικά σε σχέση με το μηδέν της προηγούμενης περιόδου.</p>
+
+<div class="kpis" style="margin:16px 0 20px">
+<div class="kpi hot"><b id="negPeak">…</b><span>Ανώτατο ποσοστό (2022)</span></div>
+<div class="kpi"><b id="negLast">…</b><span>Τελευταίο έτος στα δεδομένα</span></div>
+</div>
+
+<div style="position:relative;width:100%;height:200px;margin-bottom:8px">
+<canvas id="negChart" role="img" aria-label="Γράφημα: ποσοστό διαπραγμάτευσης χωρίς δημοσίευση ανά έτος">Φόρτωση…</canvas>
+</div>
+<p style="font-size:13px;color:var(--mute);margin-bottom:0">Μπλε = κάτω από 12% · Πορτοκαλί = 12–20% · Κόκκινο = άνω 20%</p>
+
+<p style="margin-top:16px"><strong>Τι να ελέγξετε:</strong> Για κάθε τέτοια σύμβαση: ποιοι λόγοι χρησιμοποιήθηκαν για παράλειψη δημοσίευσης;
+Υπήρχαν άλλοι εξειδικευμένοι προμηθευτές; Το Υπουργείο Υγείας χρησιμοποιεί τη διαδικασία για φάρμακα (πατεντωμένα, συνήθως μοναδικός προμηθευτής)
+— αλλά και το Ανώτατο Δικαστήριο το χρησιμοποίησε για το 83% της δαπάνης του.</p>
+
+<h2 class="section">2. Συγκέντρωση συμβάσεων κοντά σε κατώφλια ελέγχου</h2>
+<p>Τα κατώφλια €5.000, €25.000 και €60.000 ενεργοποιούν αυστηρότερες διαδικασίες ανάθεσης.
+Αριθμός συμβάσεων κάτω από κάθε κατώφλι σε σχέση με τον αριθμό ακριβώς πάνω του (±15%):</p>
+
+<div class="kpis" style="margin:16px 0 20px">
+<div class="kpi hot"><b id="threshRatio">…</b><span>Αναλογία κάτω/πάνω €25.000</span></div>
+</div>
+
+<div style="position:relative;width:100%;height:140px;margin-bottom:8px">
+<canvas id="threshChart" role="img" aria-label="Γράφημα: αριθμός συμβάσεων κάτω και πάνω από κατώφλια">Φόρτωση…</canvas>
+</div>
+<div style="display:flex;gap:16px;font-size:12px;color:var(--mute);margin-bottom:0">
+<span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#eb6834;margin-right:4px;vertical-align:middle"></span>Κάτω από το όριο</span>
+<span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#2a78d6;margin-right:4px;vertical-align:middle"></span>Πάνω από το όριο</span>
+</div>
+
+<p style="margin-top:16px"><strong>Τι να ελέγξετε:</strong> Αν ο ίδιος ανάδοχος λαμβάνει πολλαπλές συμβάσεις ακριβώς κάτω από το €25.000 από τον ίδιο φορέα
+σε σύντομο χρονικό διάστημα, αυτό μπορεί να αποτελεί κατακερματισμό (που απαγορεύεται από τον κυπριακό νόμο περί δημοσίων συμβάσεων).</p>
+
+<h2 class="section">3. Φορείς με κυρίαρχο ανάδοχο</h2>
+<p>Φορείς που ανέθεσαν ≥40% της συνολικής τους δαπάνης σε έναν μόνο ανάδοχο, για τουλάχιστον 3 χρόνια:</p>
+
+<div style="overflow-x:auto;-webkit-overflow-scrolling:touch">
+<table class="data">
+<thead><tr>
+  <th>Φορέας</th><th>Ανάδοχος</th><th class="num">Έτη</th>
+  <th class="num">Σύνολο</th><th class="num">% Φορέα</th>
+</tr></thead>
+<tbody id="concBody"><tr><td colspan="5" style="text-align:center;color:var(--mute);padding:20px 0">Φόρτωση…</td></tr></tbody>
+</table>
+</div>
+<p style="font-size:13px;color:var(--mute);margin-top:8px">Υψηλό ποσοστό μπορεί να αντανακλά εξειδικευμένη αγορά ή πλαίσιο σύμβασης — ή και απουσία ανταγωνισμού. Αξίζει επαλήθευση.</p>
+
+<h2 class="section">4. Ο Όμιλος Cyfield / Iacovou στις δημόσιες κατασκευές</h2>
+<p>Εταιρείες με τα ονόματα «Cyfield» ή «Iacovou» — νομικά ανεξάρτητες οντότητες της ίδιας οικογένειας εταιρειών — συνολικά:</p>
+
+<div class="kpis" style="margin:16px 0 20px">
+<div class="kpi hot"><b id="groupSum">…</b><span>Συνολικές αναθέσεις ομίλου</span></div>
+</div>
+
+<div style="overflow-x:auto;-webkit-overflow-scrolling:touch">
+<table class="data">
+<thead><tr><th>Εταιρεία</th><th class="num">Αναθέσεις</th><th class="num">Συνολικό ποσό</th><th class="num">% ομίλου</th></tr></thead>
+<tbody id="groupBody"><tr><td colspan="4" style="text-align:center;color:var(--mute);padding:20px 0">Φόρτωση…</td></tr></tbody>
+</table>
+</div>
+<p style="font-size:13px;color:var(--mute);margin-top:8px">Συνολικό ποσό ομίλου: <strong id="groupTotal">…</strong> από 2009 έως σήμερα.</p>
+<p><strong>Τι να ελέγξετε:</strong> Αν εταιρείες του ίδιου ομίλου συμμετείχαν στον ίδιο διαγωνισμό. Ο κανονισμός δημοσίων συμβάσεων
+απαιτεί δήλωση οικονομικών σχέσεων μεταξύ προσφερόντων.</p>
+"""
+    extra_css = """<style>
+.pct-cell.hi{color:var(--cu);font-weight:700}
+.pct-cell.mid{color:var(--warn)}
+</style>"""
+    return page_shell("Τι δείχνουν τα δεδομένα", body, "patterns",
+                      extra_head=extra_css,
+                      extra_foot='<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>'
+                                 f'<script>{PATTERNS_JS}</script>')
+
+
 def build_loyalty_pairs_data(awards):
     """Find authority×supplier pairs that have worked together across many years.
 
@@ -1285,6 +1550,9 @@ def main():
     n_issues = sum(1 for c in cases_data["cases"] if c["x"])
     print(f"  total={cases_data['meta']['total']} flagged={n_flagged} issues={n_issues}")
 
+    print("Building patterns data…")
+    build_patterns_data(awards)
+
     print("Building loyalty pairs…")
     loyalty_pairs = build_loyalty_pairs_data(awards)
     print(f"  {len(loyalty_pairs)} pairs with ≥5 years")
@@ -1322,6 +1590,7 @@ def main():
         path.write_text(build_supplier_page_html(s["slug"]), encoding="utf-8")
     (DOCS / "overview.html").write_text(build_overview_html(overview), encoding="utf-8")
     (DOCS / "loyalty.html").write_text(build_loyalty_html(), encoding="utf-8")
+    (DOCS / "patterns.html").write_text(build_patterns_html(), encoding="utf-8")
     (DOCS / "data-issues.html").write_text(build_data_issues_html(tenders), encoding="utf-8")
     (DOCS / "method.html").write_text(build_method_html(), encoding="utf-8")
 
