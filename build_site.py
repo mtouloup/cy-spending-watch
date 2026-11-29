@@ -178,7 +178,7 @@ def build_municipality_data(awards, tenders_map):
         # top 10 suppliers by amount
         sup = (grp.groupby("EONAME")["AWARDEDCONTRVALUE"]
                .sum().sort_values(ascending=False).head(10))
-        top10 = [{"name": k, "total": round(float(v), 2),
+        top10 = [{"name": k, "slug": slugify(k), "total": round(float(v), 2),
                   "n": int(grp[grp["EONAME"] == k]["CFTID"].nunique()),
                   "share": round(float(v) / total, 4) if total > 0 else 0}
                  for k, v in sup.items()]
@@ -668,7 +668,7 @@ fetch(`../data/muni/${SLUG}.json`).then(r=>r.json()).then(d=>{
 
   const maxSup=Math.max(...d.top10.map(x=>x.total),1);
   document.getElementById('top10').innerHTML='<table class="data"><thead><tr><th>#</th><th>Ανάδοχος</th><th class="num">Ποσό</th><th class="pct">Μερίδιο</th><th></th></tr></thead><tbody>'+
-    d.top10.map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.name)}</td><td class="num">${eur(s.total)}</td><td class="pct">${pct(s.share)}</td><td><div class="bar-cell"><div class="bar"><i style="width:${(s.total/maxSup*100).toFixed(1)}%"></i></div></div></td></tr>`).join('')+'</tbody></table>';
+    d.top10.map((s,i)=>`<tr><td>${i+1}</td><td><a href="/cy-spending-watch/supplier/${esc(s.slug)}.html#auth=${encodeURIComponent(d.name)}" style="color:var(--cu);text-decoration:none;font-weight:600">${esc(s.name)}</a></td><td class="num">${eur(s.total)}</td><td class="pct">${pct(s.share)}</td><td><div class="bar-cell"><div class="bar"><i style="width:${(s.total/maxSup*100).toFixed(1)}%"></i></div></div></td></tr>`).join('')+'</tbody></table>';
 
   if(d.repeat && d.repeat.length){
     document.getElementById('repeat').innerHTML='<table class="data"><thead><tr><th>Ανάδοχος</th><th class="num">Αναθέσεις</th><th class="num">Συνοπτικές</th><th class="num">Διαπραγμ.</th><th class="num">Σύνολο</th></tr></thead><tbody>'+
@@ -793,11 +793,11 @@ def build_supplier_data(awards, cases_list):
         cpv_breakdown = [{"cpv": str(k)[:8], "total": round(float(v), 0)}
                          for k, v in cpv_grp.items() if v > 0]
 
-        # Recent contracts: last 20 by award date
+        # Recent contracts: last 100 by award date
         recent_raw = (raw_name_grp
                       .dropna(subset=["AWARDDATE"])
                       .sort_values("AWARDDATE", ascending=False)
-                      .head(20))
+                      .head(100))
         recent = []
         for _, row in recent_raw.iterrows():
             dt = row["AWARDDATE"]
@@ -947,17 +947,40 @@ const CPV_LABELS={
 const cpvLabel=c=>{const p=String(c).substring(0,2);return CPV_LABELS[p]||c};
 
 let activeYear=null;
+let activeAuth=null;
 let recentData=[];
 
 function renderRecent(){
   const el=document.getElementById('recent-list');
   if(!el) return;
-  let rows=activeYear?recentData.filter(r=>r.y===activeYear):recentData;
-  if(!rows.length){el.innerHTML='<p style="color:var(--mute)">Δεν βρέθηκαν αναθέσεις'+( activeYear?' για '+activeYear:'')+' .</p>';return;}
+  let rows=recentData;
+  if(activeYear) rows=rows.filter(r=>r.y===activeYear);
+  if(activeAuth) rows=rows.filter(r=>r.a===activeAuth);
+  const authLbl=document.getElementById('recent-auth-label');
+  if(authLbl) authLbl.textContent=activeAuth?' — '+activeAuth:'';
+  const yearLbl=document.getElementById('recent-year-label');
+  if(yearLbl) yearLbl.textContent=activeYear?' '+activeYear:'';
+  if(!rows.length){el.innerHTML='<p style="color:var(--mute)">Δεν βρέθηκαν αναθέσεις'+(activeAuth?' από '+activeAuth:'')+(activeYear?' για '+activeYear:'')+' .</p>';return;}
   const procLabel=p=>{if(!p)return'';if(p.includes('Διαπραγμάτευση'))return'<span class="badge neg-badge">Διαπραγμ.</span>';if(p.includes('Ανοικτή'))return'<span class="badge">Ανοικτή</span>';return'';};
   el.innerHTML='<table class="data"><thead><tr><th>Ημερομηνία</th><th>Αντικείμενο</th><th>Αναθέτουσα αρχή</th><th class="num">Ποσό</th><th>Διαδικασία</th></tr></thead><tbody>'+
     rows.map(r=>`<tr><td>${dt(r.d)}</td><td>${esc(r.t||'—')}</td><td>${esc(r.a)}</td><td class="num">${eur(r.v)}</td><td>${procLabel(r.p)}</td></tr>`).join('')+
     '</tbody></table>';
+}
+
+function setActiveAuth(name){
+  activeAuth=(activeAuth===name)?null:name;
+  document.querySelectorAll('#by-auth tr[data-auth]').forEach(tr=>{
+    tr.style.background=(activeAuth&&tr.dataset.auth===activeAuth)?'var(--cu2)':'';
+  });
+  const chip=document.getElementById('auth-filter-chip');
+  if(chip){
+    chip.textContent=activeAuth?'× '+activeAuth:'';
+    chip.style.display=activeAuth?'inline-block':'none';
+  }
+  renderRecent();
+  if(activeAuth){
+    document.getElementById('recent-list').scrollIntoView({behavior:'smooth',block:'nearest'});
+  }
 }
 
 fetch(`../data/supplier/${SLUG}.json`).then(r=>r.json()).then(d=>{
@@ -992,9 +1015,14 @@ fetch(`../data/supplier/${SLUG}.json`).then(r=>r.json()).then(d=>{
   }
 
   const maxAuth=Math.max(...d.by_authority.map(x=>x.total),1);
-  document.getElementById('by-auth').innerHTML='<table class="data"><thead><tr><th>#</th><th>Αναθέτουσα αρχή</th><th class="num">Ποσό</th><th class="num">Αναθέσεις</th><th></th></tr></thead><tbody>'+
-    d.by_authority.map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.name)}</td><td class="num">${eur(s.total)}</td><td class="num">${s.n}</td><td><div class="bar-cell"><div class="bar"><i style="width:${(s.total/maxAuth*100).toFixed(1)}%"></i></div></div></td></tr>`).join('')+
+  document.getElementById('by-auth').innerHTML='<p style="font-size:12px;color:var(--mute);margin:4px 0 8px">Κάντε κλικ σε μια αρχή για να φιλτράρετε τις πρόσφατες αναθέσεις</p>'+
+    '<table class="data"><thead><tr><th>#</th><th>Αναθέτουσα αρχή</th><th class="num">Ποσό</th><th class="num">Αναθέσεις</th><th></th></tr></thead><tbody>'+
+    d.by_authority.map((s,i)=>`<tr data-auth="${esc(s.name)}" style="cursor:pointer" title="Φίλτρο: ${esc(s.name)}"><td>${i+1}</td><td>${esc(s.name)}</td><td class="num">${eur(s.total)}</td><td class="num">${s.n}</td><td><div class="bar-cell"><div class="bar"><i style="width:${(s.total/maxAuth*100).toFixed(1)}%"></i></div></div></td></tr>`).join('')+
     '</tbody></table>';
+  document.getElementById('by-auth').addEventListener('click',e=>{
+    const tr=e.target.closest('tr[data-auth]');
+    if(tr) setActiveAuth(tr.dataset.auth);
+  });
 
   if(d.by_year && Object.keys(d.by_year).length){
     const years=Object.keys(d.by_year).map(Number).sort();
@@ -1041,9 +1069,18 @@ fetch(`../data/supplier/${SLUG}.json`).then(r=>r.json()).then(d=>{
     if(hd) hd.style.display='none';
   }
 
-  // Recent contracts
+  // Recent contracts — read #auth= hash pre-filter from URL (set by municipality links)
   recentData=d.recent||[];
+  const hashAuth=decodeURIComponent((location.hash.match(/[#&]auth=([^&]*)/)||[])[1]||'');
+  if(hashAuth){
+    activeAuth=hashAuth;
+    const chip=document.getElementById('auth-filter-chip');
+    if(chip){chip.textContent='× '+activeAuth;chip.style.display='inline-block';}
+  }
   renderRecent();
+  if(activeAuth){
+    setTimeout(()=>document.getElementById('recent-list').scrollIntoView({behavior:'smooth',block:'nearest'}),200);
+  }
 
   if(d.cases && d.cases.length){
     document.getElementById('sup-cases').innerHTML=d.cases.map(r=>{
@@ -1080,6 +1117,7 @@ def build_supplier_page_html(slug):
 <div id="cpv-breakdown"><p style="color:var(--mute)">Φόρτωση…</p></div>
 
 <h2 class="section">Πρόσφατες αναθέσεις <span id="recent-year-label" style="color:var(--cu)"></span></h2>
+<div style="margin-bottom:8px"><span id="auth-filter-chip" onclick="setActiveAuth(activeAuth)" style="display:none;cursor:pointer;background:var(--cu);color:var(--bg);padding:3px 10px;border-radius:12px;font-size:13px;font-weight:600"></span></div>
 <div id="recent-list"><p style="color:var(--mute)">Φόρτωση…</p></div>
 
 <h2 class="section">Σήματα ελέγχου</h2>

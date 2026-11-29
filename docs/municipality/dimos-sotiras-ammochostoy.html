@@ -66,7 +66,7 @@ fetch(`../data/muni/${SLUG}.json`).then(r=>r.json()).then(d=>{
 
   const maxSup=Math.max(...d.top10.map(x=>x.total),1);
   document.getElementById('top10').innerHTML='<table class="data"><thead><tr><th>#</th><th>Ανάδοχος</th><th class="num">Ποσό</th><th class="pct">Μερίδιο</th><th></th></tr></thead><tbody>'+
-    d.top10.map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.name)}</td><td class="num">${eur(s.total)}</td><td class="pct">${pct(s.share)}</td><td><div class="bar-cell"><div class="bar"><i style="width:${(s.total/maxSup*100).toFixed(1)}%"></i></div></div></td></tr>`).join('')+'</tbody></table>';
+    d.top10.map((s,i)=>`<tr><td>${i+1}</td><td><a href="/cy-spending-watch/supplier/${esc(s.slug)}.html#auth=${encodeURIComponent(d.name)}" style="color:var(--cu);text-decoration:none;font-weight:600">${esc(s.name)}</a></td><td class="num">${eur(s.total)}</td><td class="pct">${pct(s.share)}</td><td><div class="bar-cell"><div class="bar"><i style="width:${(s.total/maxSup*100).toFixed(1)}%"></i></div></div></td></tr>`).join('')+'</tbody></table>';
 
   if(d.repeat && d.repeat.length){
     document.getElementById('repeat').innerHTML='<table class="data"><thead><tr><th>Ανάδοχος</th><th class="num">Αναθέσεις</th><th class="num">Συνοπτικές</th><th class="num">Διαπραγμ.</th><th class="num">Σύνολο</th></tr></thead><tbody>'+
