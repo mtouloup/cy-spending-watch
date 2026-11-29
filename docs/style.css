@@ -86,6 +86,10 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .btn{font:inherit;font-weight:600;font-size:14px;border:1px solid var(--line);
   background:var(--bg);color:var(--ink);border-radius:8px;padding:8px 12px;
   min-height:40px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+.more-btn{font:inherit;font-weight:600;font-size:15px;border:1px solid var(--line);
+  background:transparent;color:var(--ink);border-radius:10px;padding:12px 24px;
+  min-height:44px;cursor:pointer;display:block;margin:20px auto 0;min-width:180px}
+.more-btn:hover{background:var(--cu2)}
 .acts{display:flex;gap:8px;flex-wrap:wrap}
 .load{display:flex;justify-content:center;margin-top:20px}
 .empty{color:var(--mute);padding:40px 0;text-align:center}
@@ -129,18 +133,38 @@ h2.section:first-of-type{border-top:none;padding-top:0;margin-top:0}
 .year-row .yr{font-weight:600;font-size:15px}
 .year-row .bar{height:14px;background:var(--cu);border-radius:4px;min-width:2px}
 .year-row .amt{text-align:right;font-variant-numeric:tabular-nums;font-size:15px;font-weight:600}
+/* hero two-column layout (title left, kpis right) */
+.hero-cols{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 32px;align-items:end}
 /* responsive */
 @media(max-width:700px){
   .kpis{gap:20px}.kpi b{font-size:24px}.count{margin-left:0;width:100%}
   .nav-brand{font-size:13px;padding-right:12px;margin-right:4px}
 }
 @media(max-width:600px){
-  .kpis{gap:16px;flex-wrap:nowrap}.kpi b{font-size:21px}.kpi span{font-size:13px}
+  /* hero stacks vertically so subtitle never word-wraps */
+  .hero-cols{grid-template-columns:1fr;gap:12px;align-items:start}
+  /* kpis become 2×2 grid */
+  .kpis{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:4px}
+  .kpi b{font-size:22px}.kpi span{font-size:12px}
   .tabs{margin:16px 0 8px;gap:6px}.tab{padding:8px 12px;font-size:15px}
   .sig{gap:0;margin-bottom:10px}.sbar{min-height:38px;padding:5px 8px;gap:3px 10px}
   .sbar .lab{font-size:14px}.sbar .tr{height:4px}
+  /* year bars narrower amount column */
+  .year-row{grid-template-columns:48px minmax(0,1fr) 100px;gap:0 10px}
+  .year-row .amt{font-size:13px}
+  /* table cells compact */
+  table.data th,table.data td{padding:8px 8px}
 }
 @media(max-width:420px){
   .case{grid-template-columns:52px minmax(0,1fr);padding:14px;gap:12px}.score{height:52px}
-  .score b{font-size:22px}.nav-links{display:none}
+  .score b{font-size:22px}
+  /* nav: scrollable instead of hidden */
+  .nav{padding:0 10px}
+  .nav-links{overflow-x:auto;-webkit-overflow-scrolling:touch;flex-wrap:nowrap;scrollbar-width:none}
+  .nav-links::-webkit-scrollbar{display:none}
+  .nav-link{padding:12px 8px;font-size:13px}
+  /* tables scroll horizontally */
+  table.data{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  /* more-btn full width */
+  .more-btn{width:100%}
 }
