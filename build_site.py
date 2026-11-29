@@ -85,9 +85,10 @@ def load_awards():
     d["AWARDDATE"] = pd.to_datetime(d["AWARDDATE"], format="mixed", dayfirst=True, errors="coerce")
     d["year"] = d["AWARDDATE"].dt.year
     d["quarter"] = d["AWARDDATE"].dt.to_period("Q").astype(str).replace("NaT", "")
-    # drop placeholder suppliers
+    # drop placeholder suppliers (generic terms, not real supplier names)
     d = d[~d["EONAME"].astype(str).str.contains(
-        r"^Αγορές|^Ηλεκτρονικές \(online\)", regex=True, na=False)]
+        r"^Αγορές|^Ηλεκτρονικές \(online\)|^Οικονομικ|^ΟΙΚΟΝΟΜΙΚ",
+        regex=True, na=False)]
     return d
 
 # ── JSON data generation ──────────────────────────────────────────────────────
@@ -394,6 +395,7 @@ def nav_html(active="feed"):
     items = [
         ("feed", "/cy-spending-watch/", "Σήματα ελέγχου"),
         ("municipalities", "/cy-spending-watch/municipality/", "Δήμοι"),
+        ("suppliers", "/cy-spending-watch/supplier/", "Ανάδοχοι"),
         ("overview", "/cy-spending-watch/overview.html", "Τα χρήματά μας"),
         ("data-issues", "/cy-spending-watch/data-issues.html", "Λάθη δεδομένων"),
         ("method", "/cy-spending-watch/method.html", "Μεθοδολογία"),
@@ -683,6 +685,207 @@ fetch(`../data/muni/${SLUG}.json`).then(r=>r.json()).then(d=>{
     )
 
 
+# ── supplier pages ────────────────────────────────────────────────────────────
+
+def build_supplier_data(awards, cases_list):
+    """Build per-supplier JSON files. Returns list of summary dicts."""
+    # Build cases lookup: winner → flagged cases (not data issues)
+    cases_by_winner = {}
+    for c in cases_list:
+        if c.get("x"):
+            continue
+        w = c.get("w", "").strip()
+        if w:
+            cases_by_winner.setdefault(w, []).append(c)
+
+    # Sum value per (supplier, tender, authority) to handle multi-lot tenders
+    agg = (awards
+           .groupby(["EONAME", "CFTID", "ORGANIZATIONNAME"])
+           .agg(total=("AWARDEDCONTRVALUE", "sum"), year=("year", "first"))
+           .reset_index())
+
+    (DOCS / "data" / "supplier").mkdir(parents=True, exist_ok=True)
+    summaries = []
+    slug_seen = set()
+
+    for name, grp in agg.groupby("EONAME"):
+        name = str(name).strip()
+        if not name or name == "nan":
+            continue
+        n_tenders = grp["CFTID"].nunique()
+        if n_tenders < 2:
+            continue
+        total = float(grp["total"].sum())
+        if total < 5_000:
+            continue
+
+        n_authorities = grp["ORGANIZATIONNAME"].nunique()
+
+        by_auth = (grp.groupby("ORGANIZATIONNAME")
+                   .agg(total=("total", "sum"), n=("CFTID", "nunique"))
+                   .sort_values("total", ascending=False)
+                   .head(10))
+        by_authority = [
+            {"name": str(auth), "total": float(row["total"]), "n": int(row["n"])}
+            for auth, row in by_auth.iterrows()
+        ]
+        top_authority = by_authority[0]["name"] if by_authority else ""
+
+        by_year = {}
+        for y, ygrp in grp.groupby("year"):
+            try:
+                by_year[int(y)] = float(ygrp["total"].sum())
+            except Exception:
+                pass
+
+        slug = slugify(name)
+        if slug in slug_seen:
+            import hashlib
+            slug = slug + "-" + hashlib.md5(name.encode()).hexdigest()[:4]
+        slug_seen.add(slug)
+
+        sup_cases = cases_by_winner.get(name, [])
+        (DOCS / "data" / "supplier" / f"{slug}.json").write_text(
+            json.dumps({
+                "name": name, "slug": slug, "total": total,
+                "n_tenders": n_tenders, "n_authorities": n_authorities,
+                "top_authority": top_authority, "by_authority": by_authority,
+                "by_year": by_year, "cases": sup_cases[:20],
+            }, ensure_ascii=False), encoding="utf-8")
+
+        summaries.append({
+            "name": name, "slug": slug, "total": total,
+            "n_tenders": n_tenders, "n_authorities": n_authorities,
+            "top_authority": top_authority,
+        })
+
+    return sorted(summaries, key=lambda x: x["total"], reverse=True)
+
+
+SUPPLIER_INDEX_JS = r"""
+{
+const eur=n=>'€'+Math.round(n).toLocaleString('el-GR');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let ALL=[], shown=50;
+function card(s){
+  return `<a href="/cy-spending-watch/supplier/${esc(s.slug)}.html" class="muni-card">
+<p class="muni-name">${esc(s.name)}</p>
+<div class="muni-stats">
+<div class="muni-stat"><span class="l">Σύνολο αναθέσεων</span><span class="r">${eur(s.total)}</span></div>
+<div class="muni-stat"><span class="l">Αναθέσεις</span><span class="r">${s.n_tenders.toLocaleString('el-GR')}</span></div>
+<div class="muni-stat"><span class="l">Αναθέτουσες αρχές</span><span class="r">${s.n_authorities}</span></div>
+<div class="muni-stat"><span class="l">Κύρια αρχή</span><span class="r" style="font-size:12px;text-align:right;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc((s.top_authority||'').slice(0,45))}</span></div>
+</div></a>`;
+}
+function render(){
+  const q=(document.getElementById('sq').value||'').toLowerCase();
+  const r=q?ALL.filter(s=>(s.name+' '+s.top_authority).toLowerCase().includes(q)):ALL;
+  document.getElementById('scount').textContent=r.length.toLocaleString('el-GR')+' ανάδοχοι';
+  document.getElementById('slist').innerHTML=r.slice(0,shown).map(card).join('');
+  document.getElementById('smoreBtn').hidden=r.length<=shown;
+}
+document.getElementById('sq').addEventListener('input',()=>{shown=50;render()});
+document.getElementById('smoreBtn').addEventListener('click',()=>{shown+=50;render()});
+fetch('/cy-spending-watch/data/suppliers.json').then(r=>r.json()).then(d=>{ALL=d;render()});
+}
+"""
+
+
+def build_supplier_index_html():
+    body = """
+<div class="page-header">
+<h1 class="page-title">Ανάδοχοι</h1>
+<p class="page-sub">Εταιρείες και φυσικά πρόσωπα που ανέλαβαν δημόσιες συμβάσεις στην Κύπρο (2 ή περισσότερες αναθέσεις).</p>
+</div>
+<div style="display:flex;gap:12px;align-items:center;margin-bottom:16px;flex-wrap:wrap">
+<input id="sq" type="search" placeholder="Αναζήτηση αναδόχου…" style="flex:1;min-width:200px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;font:inherit;background:var(--card);color:inherit">
+<span id="scount" style="color:var(--mute);font-size:14px;white-space:nowrap"></span>
+</div>
+<div id="slist" class="muni-grid"></div>
+<button id="smoreBtn" class="more-btn" hidden>Περισσότερα</button>
+"""
+    return page_shell("Ανάδοχοι", body, "suppliers",
+                      extra_foot=f"<script>{SUPPLIER_INDEX_JS}</script>")
+
+
+SUPPLIER_PAGE_JS = r"""
+{
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur=n=>{if(!n||n===0)return'—';return'€'+Math.round(n).toLocaleString('el-GR')};
+const pct=n=>Math.round(n*100)+'%';
+const dt=s=>{if(!s)return'—';const[y,m,d]=s.split('-');return d+'/'+m+'/'+y};
+const why=f=>{switch(f[0]){
+  case 'o':return 'Ανάθεση '+f[1]+'% πάνω από εκτίμηση';
+  case 'n':return 'Διαπραγμάτευση χωρίς δημοσίευση'+(f[1]==='1'?' (φάρμακο)':'');
+  case 'w':return 'Ανοικτός με '+f[1]+' ημέρες για προσφορές';
+  case 'c':return f[1]+' αναθέσεις, '+f[2]+'% δαπάνης φορέα';
+  case 's':return '3+ συνοπτικές, ίδιος ανάδοχος + CPV, 60 ημέρες';
+  case 'd':return f[1]?'Λάθος καταχώρισης: '+f[1]+'×':'Χωρίς εκτίμηση';
+}return f[0]};
+
+fetch(`../data/supplier/${SLUG}.json`).then(r=>r.json()).then(d=>{
+  document.getElementById('sup-name').textContent=d.name;
+  document.title=d.name+' · Δημόσιες Συμβάσεις Κύπρου';
+
+  document.getElementById('kpis').innerHTML=[
+    [eur(d.total),'Σύνολο αναθέσεων'],
+    [d.n_tenders.toLocaleString('el-GR'),'Αναθέσεις'],
+    [d.n_authorities,'Αναθέτουσες αρχές'],
+  ].map(k=>'<div class="kpi"><b>'+esc(k[0])+'</b><span>'+esc(k[1])+'</span></div>').join('');
+
+  const maxAuth=Math.max(...d.by_authority.map(x=>x.total),1);
+  document.getElementById('by-auth').innerHTML='<table class="data"><thead><tr><th>#</th><th>Αναθέτουσα αρχή</th><th class="num">Ποσό</th><th class="num">Αναθέσεις</th><th></th></tr></thead><tbody>'+
+    d.by_authority.map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.name)}</td><td class="num">${eur(s.total)}</td><td class="num">${s.n}</td><td><div class="bar-cell"><div class="bar"><i style="width:${(s.total/maxAuth*100).toFixed(1)}%"></i></div></div></td></tr>`).join('')+
+    '</tbody></table>';
+
+  if(d.by_year && Object.keys(d.by_year).length){
+    const years=Object.keys(d.by_year).map(Number).sort();
+    const maxY=Math.max(...years.map(y=>d.by_year[y]),1);
+    document.getElementById('by-year').innerHTML='<div style="display:flex;align-items:flex-end;gap:4px;height:80px;margin-top:12px">'+
+      years.map(y=>{const h=Math.round(d.by_year[y]/maxY*72);return`<div title="${y}: ${eur(d.by_year[y])}" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px"><div style="width:100%;background:var(--cu);border-radius:3px 3px 0 0;height:${h}px"></div><span style="font-size:10px;color:var(--mute)">${String(y).slice(2)}</span></div>`}).join('')+
+    '</div>';
+  } else {
+    document.getElementById('by-year').innerHTML='';
+  }
+
+  if(d.cases && d.cases.length){
+    document.getElementById('sup-cases').innerHTML=d.cases.map(r=>{
+      const sc=`<div class="score${r.s>=25?' hi':''}"><b>${r.s}</b><small>/100</small></div>`;
+      const est=r.e>0?eur(r.e):'—';
+      return `<article class="case" tabindex="0"><div>${sc}</div><div><p class="auth">${esc(r.a)}</p><p class="ttl">${esc(r.t)}</p><ul class="why">${r.f.map(f=>`<li>${esc(why(f))}</li>`).join('')}</ul><div class="meta"><span>Ανάθεση <b>${eur(r.v)}</b></span><span>Εκτίμηση <b>${est}</b></span><span><b>${dt(r.d)}</b></span></div></div></article>`;
+    }).join('');
+  } else {
+    document.getElementById('sup-cases').innerHTML='<p style="color:var(--mute)">Δεν βρέθηκαν σήματα ελέγχου γι\' αυτόν τον ανάδοχο.</p>';
+  }
+}).catch(()=>{ document.getElementById('sup-name').textContent='Σφάλμα φόρτωσης'; });
+}
+"""
+
+
+def build_supplier_page_html(slug):
+    extra_head = f"<script>const SLUG={json.dumps(slug)};</script>"
+    body = """
+<div class="page-header">
+<h1 class="page-title" id="sup-name">Φόρτωση…</h1>
+<div class="kpis" id="kpis"></div>
+</div>
+
+<h2 class="section">Αναθέτουσες αρχές</h2>
+<div id="by-auth"><p style="color:var(--mute)">Φόρτωση…</p></div>
+
+<h2 class="section">Αναθέσεις ανά έτος</h2>
+<div id="by-year"></div>
+
+<h2 class="section">Σήματα ελέγχου</h2>
+<div class="list" id="sup-cases"><p style="color:var(--mute)">Φόρτωση…</p></div>
+<p class="note">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.</p>
+"""
+    return page_shell("Ανάδοχος", body, "suppliers",
+                      extra_head=extra_head,
+                      extra_foot=f"<script>{SUPPLIER_PAGE_JS}</script>",
+                      root_rel="../")
+
+
 def build_overview_html(overview):
     by_year = overview["by_year"]
     max_yr = max(by_year.values()) if by_year else 1
@@ -823,7 +1026,8 @@ def main():
     awards = load_awards()
 
     # directories
-    for d in [DOCS, DOCS / "data", DOCS / "data" / "muni", DOCS / "municipality"]:
+    for d in [DOCS, DOCS / "data", DOCS / "data" / "muni", DOCS / "data" / "supplier",
+              DOCS / "municipality", DOCS / "supplier"]:
         d.mkdir(parents=True, exist_ok=True)
 
     # shared assets
@@ -852,6 +1056,13 @@ def main():
         encoding="utf-8")
     print(f"  {len(munis)} municipalities")
 
+    print("Building supplier data…")
+    suppliers = build_supplier_data(awards, cases_data["cases"])
+    (DOCS / "data" / "suppliers.json").write_text(
+        json.dumps(suppliers, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8")
+    print(f"  {len(suppliers)} suppliers")
+
     print("Generating HTML pages…")
     (DOCS / "index.html").write_text(build_index_html(), encoding="utf-8")
     (DOCS / "municipality" / "index.html").write_text(
@@ -859,6 +1070,10 @@ def main():
     for m in munis:
         path = DOCS / "municipality" / f"{m['slug']}.html"
         path.write_text(build_municipality_page_html(m["slug"]), encoding="utf-8")
+    (DOCS / "supplier" / "index.html").write_text(build_supplier_index_html(), encoding="utf-8")
+    for s in suppliers:
+        path = DOCS / "supplier" / f"{s['slug']}.html"
+        path.write_text(build_supplier_page_html(s["slug"]), encoding="utf-8")
     (DOCS / "overview.html").write_text(build_overview_html(overview), encoding="utf-8")
     (DOCS / "data-issues.html").write_text(build_data_issues_html(tenders), encoding="utf-8")
     (DOCS / "method.html").write_text(build_method_html(), encoding="utf-8")

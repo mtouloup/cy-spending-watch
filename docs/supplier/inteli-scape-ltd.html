@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ανάδοχος · Δημόσιες Συμβάσεις Κύπρου</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;500;600;800&display=swap">
+<link rel="stylesheet" href="../style.css">
+<script>const SLUG="inteli-scape-ltd";</script>
+</head>
+<body>
+<nav class="nav"><a href="/cy-spending-watch/" class="nav-brand">Πού πάει το δημόσιο χρήμα;</a><div class="nav-links"><a href="/cy-spending-watch/" class="nav-link">Σήματα ελέγχου</a><a href="/cy-spending-watch/municipality/" class="nav-link">Δήμοι</a><a href="/cy-spending-watch/supplier/" class="nav-link active">Ανάδοχοι</a><a href="/cy-spending-watch/overview.html" class="nav-link">Τα χρήματά μας</a><a href="/cy-spending-watch/data-issues.html" class="nav-link">Λάθη δεδομένων</a><a href="/cy-spending-watch/method.html" class="nav-link">Μεθοδολογία</a></div></nav>
+<main>
+<div class="wrap">
+
+<div class="page-header">
+<h1 class="page-title" id="sup-name">Φόρτωση…</h1>
+<div class="kpis" id="kpis"></div>
+</div>
+
+<h2 class="section">Αναθέτουσες αρχές</h2>
+<div id="by-auth"><p style="color:var(--mute)">Φόρτωση…</p></div>
+
+<h2 class="section">Αναθέσεις ανά έτος</h2>
+<div id="by-year"></div>
+
+<h2 class="section">Σήματα ελέγχου</h2>
+<div class="list" id="sup-cases"><p style="color:var(--mute)">Φόρτωση…</p></div>
+<p class="note">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.</p>
+
+</div>
+</main>
+<footer class="footer">
+<p>Δεδομένα: <a href="https://data.gov.cy/el/dataset/780">data.gov.cy</a>, Γενικό Λογιστήριο, άδεια CC BY 4.0.
+Τελευταία ενημέρωση: 29/11/2026. <a href="/cy-spending-watch/method.html">Μεθοδολογία</a> ·
+<a href="https://github.com/mtouloup/cy-spending-watch/issues">Αναφορά προβλήματος</a>.</p>
+<p class="disclaimer">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.</p>
+</footer>
+<script>
+{
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur=n=>{if(!n||n===0)return'—';return'€'+Math.round(n).toLocaleString('el-GR')};
+const pct=n=>Math.round(n*100)+'%';
+const dt=s=>{if(!s)return'—';const[y,m,d]=s.split('-');return d+'/'+m+'/'+y};
+const why=f=>{switch(f[0]){
+  case 'o':return 'Ανάθεση '+f[1]+'% πάνω από εκτίμηση';
+  case 'n':return 'Διαπραγμάτευση χωρίς δημοσίευση'+(f[1]==='1'?' (φάρμακο)':'');
+  case 'w':return 'Ανοικτός με '+f[1]+' ημέρες για προσφορές';
+  case 'c':return f[1]+' αναθέσεις, '+f[2]+'% δαπάνης φορέα';
+  case 's':return '3+ συνοπτικές, ίδιος ανάδοχος + CPV, 60 ημέρες';
+  case 'd':return f[1]?'Λάθος καταχώρισης: '+f[1]+'×':'Χωρίς εκτίμηση';
+}return f[0]};
+
+fetch(`../data/supplier/${SLUG}.json`).then(r=>r.json()).then(d=>{
+  document.getElementById('sup-name').textContent=d.name;
+  document.title=d.name+' · Δημόσιες Συμβάσεις Κύπρου';
+
+  document.getElementById('kpis').innerHTML=[
+    [eur(d.total),'Σύνολο αναθέσεων'],
+    [d.n_tenders.toLocaleString('el-GR'),'Αναθέσεις'],
+    [d.n_authorities,'Αναθέτουσες αρχές'],
+  ].map(k=>'<div class="kpi"><b>'+esc(k[0])+'</b><span>'+esc(k[1])+'</span></div>').join('');
+
+  const maxAuth=Math.max(...d.by_authority.map(x=>x.total),1);
+  document.getElementById('by-auth').innerHTML='<table class="data"><thead><tr><th>#</th><th>Αναθέτουσα αρχή</th><th class="num">Ποσό</th><th class="num">Αναθέσεις</th><th></th></tr></thead><tbody>'+
+    d.by_authority.map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.name)}</td><td class="num">${eur(s.total)}</td><td class="num">${s.n}</td><td><div class="bar-cell"><div class="bar"><i style="width:${(s.total/maxAuth*100).toFixed(1)}%"></i></div></div></td></tr>`).join('')+
+    '</tbody></table>';
+
+  if(d.by_year && Object.keys(d.by_year).length){
+    const years=Object.keys(d.by_year).map(Number).sort();
+    const maxY=Math.max(...years.map(y=>d.by_year[y]),1);
+    document.getElementById('by-year').innerHTML='<div style="display:flex;align-items:flex-end;gap:4px;height:80px;margin-top:12px">'+
+      years.map(y=>{const h=Math.round(d.by_year[y]/maxY*72);return`<div title="${y}: ${eur(d.by_year[y])}" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px"><div style="width:100%;background:var(--cu);border-radius:3px 3px 0 0;height:${h}px"></div><span style="font-size:10px;color:var(--mute)">${String(y).slice(2)}</span></div>`}).join('')+
+    '</div>';
+  } else {
+    document.getElementById('by-year').innerHTML='';
+  }
+
+  if(d.cases && d.cases.length){
+    document.getElementById('sup-cases').innerHTML=d.cases.map(r=>{
+      const sc=`<div class="score${r.s>=25?' hi':''}"><b>${r.s}</b><small>/100</small></div>`;
+      const est=r.e>0?eur(r.e):'—';
+      return `<article class="case" tabindex="0"><div>${sc}</div><div><p class="auth">${esc(r.a)}</p><p class="ttl">${esc(r.t)}</p><ul class="why">${r.f.map(f=>`<li>${esc(why(f))}</li>`).join('')}</ul><div class="meta"><span>Ανάθεση <b>${eur(r.v)}</b></span><span>Εκτίμηση <b>${est}</b></span><span><b>${dt(r.d)}</b></span></div></div></article>`;
+    }).join('');
+  } else {
+    document.getElementById('sup-cases').innerHTML='<p style="color:var(--mute)">Δεν βρέθηκαν σήματα ελέγχου γι\' αυτόν τον ανάδοχο.</p>';
+  }
+}).catch(()=>{ document.getElementById('sup-name').textContent='Σφάλμα φόρτωσης'; });
+}
+</script>
+</body>
+</html>
