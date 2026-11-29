@@ -358,6 +358,8 @@ table.data .pct{text-align:right;color:var(--mute);font-size:14px}
 .muni-stat .l{color:var(--mute)}.muni-stat .r{font-weight:600;font-variant-numeric:tabular-nums}
 .conc-badge{display:inline-block;padding:3px 8px;border-radius:6px;font-size:13px;font-weight:600;margin-top:8px}
 .conc-hi{background:var(--cu);color:var(--bg)}.conc-mid{background:var(--cu2);color:var(--cu)}.conc-lo{background:var(--line);color:var(--mute)}
+.badge{display:inline-block;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:600;background:var(--line);color:var(--mute)}
+.neg-badge{background:#fff3cd;color:#7a4f00}
 /* section heads */
 h2.section{font-size:20px;font-weight:800;margin:36px 0 14px;padding-top:28px;
   border-top:1px solid var(--line)}
@@ -770,19 +772,66 @@ def build_supplier_data(awards, cases_list):
             slug = slug + "-" + hashlib.md5(name.encode()).hexdigest()[:4]
         slug_seen.add(slug)
 
+        # Solo-client indicator
+        top_share = round(by_authority[0]["total"] / total, 4) if by_authority and total > 0 else 0
+        solo_client = top_share >= 0.80
+
+        # Procedure breakdown
+        raw_name_grp = awards[awards["EONAME"] == name]
+        proc_counts = {}
+        for proc, cnt in raw_name_grp["Procedure El"].value_counts().items():
+            if proc and str(proc) not in ("", "nan"):
+                key = "neg" if "Διαπραγμάτευση" in str(proc) else "open" if "Ανοικτή" in str(proc) else "other"
+                proc_counts[key] = proc_counts.get(key, 0) + int(cnt)
+        total_proc = sum(proc_counts.values()) or 1
+        proc_breakdown = {k: round(v / total_proc, 4) for k, v in proc_counts.items()}
+
+        # CPV breakdown: top 5 CPV categories by total value
+        cpv_grp = (raw_name_grp[raw_name_grp["CPVCODES"].notna() & (raw_name_grp["CPVCODES"].astype(str) != "")]
+                   .groupby("CPVCODES")["AWARDEDCONTRVALUE"].sum()
+                   .sort_values(ascending=False).head(5))
+        cpv_breakdown = [{"cpv": str(k)[:8], "total": round(float(v), 0)}
+                         for k, v in cpv_grp.items() if v > 0]
+
+        # Recent contracts: last 20 by award date
+        recent_raw = (raw_name_grp
+                      .dropna(subset=["AWARDDATE"])
+                      .sort_values("AWARDDATE", ascending=False)
+                      .head(20))
+        recent = []
+        for _, row in recent_raw.iterrows():
+            dt = row["AWARDDATE"]
+            dt_str = dt.strftime("%Y-%m-%d") if hasattr(dt, "strftime") and dt == dt else ""
+            recent.append({
+                "id": str(row.get("CFTID", "")),
+                "t": str(row.get("CFTTITLE", ""))[:80],
+                "a": str(row.get("ORGANIZATIONNAME", "")),
+                "v": round(float(row.get("AWARDEDCONTRVALUE", 0) or 0), 0),
+                "d": dt_str,
+                "p": str(row.get("Procedure El", "")),
+                "y": int(row["year"]) if row["year"] == row["year"] else 0,
+            })
+
         sup_cases = cases_by_winner.get(name, [])
         (DOCS / "data" / "supplier" / f"{slug}.json").write_text(
             json.dumps({
                 "name": name, "slug": slug, "total": total,
                 "n_tenders": n_tenders, "n_authorities": n_authorities,
-                "top_authority": top_authority, "by_authority": by_authority,
-                "by_year": by_year, "cases": sup_cases[:20],
+                "top_authority": top_authority, "top_share": top_share,
+                "solo_client": solo_client,
+                "by_authority": by_authority,
+                "by_year": by_year,
+                "proc_breakdown": proc_breakdown,
+                "cpv_breakdown": cpv_breakdown,
+                "recent": recent,
+                "cases": sup_cases[:20],
             }, ensure_ascii=False), encoding="utf-8")
 
         summaries.append({
             "name": name, "slug": slug, "total": total,
             "n_tenders": n_tenders, "n_authorities": n_authorities,
             "top_authority": top_authority,
+            "top_share": top_share, "solo_client": solo_client,
         })
 
     return sorted(summaries, key=lambda x: x["total"], reverse=True)
@@ -793,7 +842,9 @@ SUPPLIER_INDEX_JS = r"""
 const eur=n=>'€'+Math.round(n).toLocaleString('el-GR');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let ALL=[], shown=50;
+
 function card(s){
+  const soloBadge=s.solo_client?`<span class="conc-badge conc-hi" style="display:inline-block;margin-top:8px">Ένας πελάτης ${Math.round(s.top_share*100)}%</span>`:'';
   return `<a href="/cy-spending-watch/supplier/${esc(s.slug)}.html" class="muni-card">
 <p class="muni-name">${esc(s.name)}</p>
 <div class="muni-stats">
@@ -801,16 +852,35 @@ function card(s){
 <div class="muni-stat"><span class="l">Αναθέσεις</span><span class="r">${s.n_tenders.toLocaleString('el-GR')}</span></div>
 <div class="muni-stat"><span class="l">Αναθέτουσες αρχές</span><span class="r">${s.n_authorities}</span></div>
 <div class="muni-stat"><span class="l">Κύρια αρχή</span><span class="r" style="font-size:12px;text-align:right;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc((s.top_authority||'').slice(0,45))}</span></div>
-</div></a>`;
+</div>${soloBadge}</a>`;
 }
-function render(){
+
+function rows(){
   const q=(document.getElementById('sq').value||'').toLowerCase();
-  const r=q?ALL.filter(s=>(s.name+' '+s.top_authority).toLowerCase().includes(q)):ALL;
+  const auth=(document.getElementById('sauth').value||'').toLowerCase();
+  const solo=document.getElementById('ssolo').checked;
+  const sort=document.getElementById('ssort').value;
+  let r=ALL;
+  if(q) r=r.filter(s=>(s.name+' '+s.top_authority).toLowerCase().includes(q));
+  if(auth) r=r.filter(s=>(s.top_authority||'').toLowerCase().includes(auth));
+  if(solo) r=r.filter(s=>s.solo_client);
+  r=[...r].sort((a,b)=>{
+    if(sort==='tenders') return b.n_tenders-a.n_tenders;
+    if(sort==='auths') return b.n_authorities-a.n_authorities;
+    return b.total-a.total;
+  });
+  return r;
+}
+
+function render(){
+  const r=rows();
   document.getElementById('scount').textContent=r.length.toLocaleString('el-GR')+' ανάδοχοι';
-  document.getElementById('slist').innerHTML=r.slice(0,shown).map(card).join('');
+  document.getElementById('slist').innerHTML=r.length?r.slice(0,shown).map(card).join(''):'<p class="empty">Κανένας ανάδοχος με αυτά τα φίλτρα.</p>';
   document.getElementById('smoreBtn').hidden=r.length<=shown;
 }
-document.getElementById('sq').addEventListener('input',()=>{shown=50;render()});
+
+['sq','sauth','ssort'].forEach(id=>document.getElementById(id).addEventListener('input',()=>{shown=50;render()}));
+document.getElementById('ssolo').addEventListener('change',()=>{shown=50;render()});
 document.getElementById('smoreBtn').addEventListener('click',()=>{shown+=50;render()});
 fetch('/cy-spending-watch/data/suppliers.json').then(r=>r.json()).then(d=>{ALL=d;render()});
 }
@@ -823,10 +893,21 @@ def build_supplier_index_html():
 <h1 class="page-title">Ανάδοχοι</h1>
 <p class="page-sub">Εταιρείες και φυσικά πρόσωπα που ανέλαβαν δημόσιες συμβάσεις στην Κύπρο (2 ή περισσότερες αναθέσεις).</p>
 </div>
-<div style="display:flex;gap:12px;align-items:center;margin-bottom:16px;flex-wrap:wrap">
-<input id="sq" type="search" placeholder="Αναζήτηση αναδόχου…" style="flex:1;min-width:200px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;font:inherit;background:var(--card);color:inherit">
-<span id="scount" style="color:var(--mute);font-size:14px;white-space:nowrap"></span>
+
+<div class="tools" style="margin-bottom:12px;flex-wrap:wrap;gap:10px">
+<input id="sq" type="search" placeholder="Αναζήτηση αναδόχου…" aria-label="Αναζήτηση αναδόχου" style="flex:2 1 220px">
+<input id="sauth" type="search" placeholder="Φίλτρο αρχής…" aria-label="Φίλτρο αναθέτουσας αρχής" style="flex:2 1 180px">
+<select id="ssort" aria-label="Ταξινόμηση" style="flex:0 0 auto">
+  <option value="total">Κατά ποσό</option>
+  <option value="tenders">Κατά αριθμό αναθέσεων</option>
+  <option value="auths">Κατά αριθμό φορέων</option>
+</select>
+<label style="display:flex;align-items:center;gap:6px;font-size:14px;white-space:nowrap;cursor:pointer;min-height:44px">
+  <input id="ssolo" type="checkbox" style="width:18px;height:18px;cursor:pointer"> Μόνο «Ένας πελάτης»
+</label>
+<span class="count" id="scount"></span>
 </div>
+
 <div id="slist" class="muni-grid"></div>
 <button id="smoreBtn" class="more-btn" hidden>Περισσότερα</button>
 """
@@ -850,15 +931,65 @@ const why=f=>{switch(f[0]){
   case 'd':return f[1]?'Λάθος καταχώρισης: '+f[1]+'×':'Χωρίς εκτίμηση';
 }return f[0]};
 
+const CPV_LABELS={
+  '03':' Γεωργία / Αλιεία','09':'Καύσιμα','14':'Ορυκτά','15':'Τρόφιμα','18':'Ένδυση',
+  '22':'Έντυπα','24':'Χημικά','30':'Η/Υ & Γραφείο','31':'Ηλεκτρολογικά','32':'Ηλεκτρονικά',
+  '33':'Ιατρικός εξοπλισμός','34':'Οχήματα','35':'Ασφάλεια','37':'Αθλητικά','38':'Όργανα',
+  '39':'Έπιπλα','41':'Νερό','42':'Βιομηχανικά μηχανήματα','43':'Μηχανήματα ορυχείων',
+  '44':'Κατασκευαστικά υλικά','45':'Κατασκευές','48':'Λογισμικό','50':'Συντήρηση',
+  '51':'Εγκατάσταση','55':'Εστίαση','60':'Μεταφορές','63':'Υποστήριξη μεταφορών',
+  '64':'Τηλεπικοινωνίες','65':'Δημόσια δίκτυα','66':'Χρηματοπιστωτικές υπηρεσίες',
+  '70':'Ακίνητα','71':'Αρχιτεκτονική / Μηχανική','72':'ΤΠΕ υπηρεσίες','73':'Έρευνα & ανάπτυξη',
+  '75':'Δημόσια διοίκηση','76':'Πετρέλαιο & αέριο','77':'Δασοκομία / Κηπουρική',
+  '79':'Επαγγελματικές υπηρεσίες','80':'Εκπαίδευση','85':'Υγεία','90':'Αποκομιδή',
+  '92':'Πολιτισμός','98':'Λοιπές υπηρεσίες'
+};
+const cpvLabel=c=>{const p=String(c).substring(0,2);return CPV_LABELS[p]||c};
+
+let activeYear=null;
+let recentData=[];
+
+function renderRecent(){
+  const el=document.getElementById('recent-list');
+  if(!el) return;
+  let rows=activeYear?recentData.filter(r=>r.y===activeYear):recentData;
+  if(!rows.length){el.innerHTML='<p style="color:var(--mute)">Δεν βρέθηκαν αναθέσεις'+( activeYear?' για '+activeYear:'')+' .</p>';return;}
+  const procLabel=p=>{if(!p)return'';if(p.includes('Διαπραγμάτευση'))return'<span class="badge neg-badge">Διαπραγμ.</span>';if(p.includes('Ανοικτή'))return'<span class="badge">Ανοικτή</span>';return'';};
+  el.innerHTML='<table class="data"><thead><tr><th>Ημερομηνία</th><th>Αντικείμενο</th><th>Αναθέτουσα αρχή</th><th class="num">Ποσό</th><th>Διαδικασία</th></tr></thead><tbody>'+
+    rows.map(r=>`<tr><td>${dt(r.d)}</td><td>${esc(r.t||'—')}</td><td>${esc(r.a)}</td><td class="num">${eur(r.v)}</td><td>${procLabel(r.p)}</td></tr>`).join('')+
+    '</tbody></table>';
+}
+
 fetch(`../data/supplier/${SLUG}.json`).then(r=>r.json()).then(d=>{
   document.getElementById('sup-name').textContent=d.name;
   document.title=d.name+' · Δημόσιες Συμβάσεις Κύπρου';
 
+  const soloBadge=d.solo_client?`<span class="conc-badge conc-hi" title="Πάνω από ${Math.round(d.top_share*100)}% των εσόδων από έναν φορέα">Ένας πελάτης ${Math.round(d.top_share*100)}%</span>`:'';
   document.getElementById('kpis').innerHTML=[
     [eur(d.total),'Σύνολο αναθέσεων'],
     [d.n_tenders.toLocaleString('el-GR'),'Αναθέσεις'],
     [d.n_authorities,'Αναθέτουσες αρχές'],
-  ].map(k=>'<div class="kpi"><b>'+esc(k[0])+'</b><span>'+esc(k[1])+'</span></div>').join('');
+  ].map(k=>'<div class="kpi"><b>'+esc(k[0])+'</b><span>'+esc(k[1])+'</span></div>').join('')+
+  (soloBadge?`<div style="display:flex;align-items:center">${soloBadge}</div>`:'');
+
+  // Procedure split
+  const pb=d.proc_breakdown||{};
+  const negPct=Math.round((pb.neg||0)*100);
+  const openPct=Math.round((pb.open||0)*100);
+  const otherPct=100-negPct-openPct;
+  const procEl=document.getElementById('proc-split');
+  if(procEl&&(negPct+openPct+otherPct>0)){
+    procEl.innerHTML=`<div style="display:flex;height:18px;border-radius:4px;overflow:hidden;margin:8px 0;max-width:420px">
+      ${openPct>0?`<div style="width:${openPct}%;background:#2a9d5c" title="Ανοικτή ${openPct}%"></div>`:''}
+      ${negPct>0?`<div style="width:${negPct}%;background:var(--warn)" title="Διαπραγμάτευση ${negPct}%"></div>`:''}
+      ${otherPct>0?`<div style="width:${otherPct}%;background:var(--mute)" title="Άλλη ${otherPct}%"></div>`:''}
+    </div>
+    <div style="display:flex;gap:16px;font-size:12px;color:var(--mute)">
+      ${openPct>0?`<span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#2a9d5c;margin-right:4px"></i>Ανοικτή ${openPct}%</span>`:''}
+      ${negPct>0?`<span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--warn);margin-right:4px"></i>Διαπραγμάτευση ${negPct}%</span>`:''}
+      ${otherPct>0?`<span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--mute);margin-right:4px"></i>Άλλη ${otherPct}%</span>`:''}
+    </div>`;
+  }
 
   const maxAuth=Math.max(...d.by_authority.map(x=>x.total),1);
   document.getElementById('by-auth').innerHTML='<table class="data"><thead><tr><th>#</th><th>Αναθέτουσα αρχή</th><th class="num">Ποσό</th><th class="num">Αναθέσεις</th><th></th></tr></thead><tbody>'+
@@ -868,12 +999,51 @@ fetch(`../data/supplier/${SLUG}.json`).then(r=>r.json()).then(d=>{
   if(d.by_year && Object.keys(d.by_year).length){
     const years=Object.keys(d.by_year).map(Number).sort();
     const maxY=Math.max(...years.map(y=>d.by_year[y]),1);
-    document.getElementById('by-year').innerHTML='<div style="display:flex;align-items:flex-end;gap:4px;height:80px;margin-top:12px">'+
-      years.map(y=>{const h=Math.round(d.by_year[y]/maxY*72);return`<div title="${y}: ${eur(d.by_year[y])}" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px"><div style="width:100%;background:var(--cu);border-radius:3px 3px 0 0;height:${h}px"></div><span style="font-size:10px;color:var(--mute)">${String(y).slice(2)}</span></div>`}).join('')+
-    '</div>';
+    document.getElementById('by-year').innerHTML=
+      '<p style="font-size:12px;color:var(--mute);margin:4px 0 8px">Κάντε κλικ σε ένα έτος για να φιλτράρετε τις πρόσφατες αναθέσεις</p>'+
+      '<div id="year-bars" style="display:flex;align-items:flex-end;gap:4px;height:80px;margin-top:4px">'+
+      years.map(y=>{
+        const h=Math.round(d.by_year[y]/maxY*72);
+        return`<div class="yr-bar" data-y="${y}" title="${y}: ${eur(d.by_year[y])}" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer"><div class="yr-bar-fill" style="width:100%;background:var(--cu);border-radius:3px 3px 0 0;height:${h}px;transition:opacity 0.15s"></div><span style="font-size:10px;color:var(--mute)">${String(y).slice(2)}</span></div>`;
+      }).join('')+
+      '</div>';
+    document.getElementById('year-bars').addEventListener('click',e=>{
+      const bar=e.target.closest('.yr-bar');
+      if(!bar)return;
+      const y=Number(bar.dataset.y);
+      activeYear=(activeYear===y)?null:y;
+      document.querySelectorAll('.yr-bar-fill').forEach(el=>{
+        const py=Number(el.closest('.yr-bar').dataset.y);
+        el.style.opacity=(activeYear===null||py===activeYear)?'1':'0.3';
+      });
+      const lbl=document.getElementById('recent-year-label');
+      if(lbl) lbl.textContent=activeYear?` — ${activeYear}`:'';
+      renderRecent();
+    });
   } else {
     document.getElementById('by-year').innerHTML='';
   }
+
+  // CPV breakdown
+  const cpvEl=document.getElementById('cpv-breakdown');
+  if(cpvEl && d.cpv_breakdown && d.cpv_breakdown.length){
+    const maxCpv=Math.max(...d.cpv_breakdown.map(x=>x.total),1);
+    cpvEl.innerHTML='<div style="display:flex;flex-direction:column;gap:6px">'+
+      d.cpv_breakdown.map(c=>`<div style="display:grid;grid-template-columns:180px 1fr 90px;align-items:center;gap:8px;font-size:13px">
+        <span style="color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(c.cpv)}">${esc(cpvLabel(c.cpv))}</span>
+        <div style="background:var(--border);border-radius:3px;height:10px"><div style="width:${(c.total/maxCpv*100).toFixed(1)}%;background:var(--cu);border-radius:3px;height:100%"></div></div>
+        <span class="num" style="font-size:12px">${eur(c.total)}</span>
+      </div>`).join('')+
+    '</div>';
+  } else if(cpvEl){
+    cpvEl.style.display='none';
+    const hd=document.getElementById('cpv-heading');
+    if(hd) hd.style.display='none';
+  }
+
+  // Recent contracts
+  recentData=d.recent||[];
+  renderRecent();
 
   if(d.cases && d.cases.length){
     document.getElementById('sup-cases').innerHTML=d.cases.map(r=>{
@@ -897,11 +1067,20 @@ def build_supplier_page_html(slug):
 <div class="kpis" id="kpis"></div>
 </div>
 
+<h2 class="section">Τρόπος ανάθεσης</h2>
+<div id="proc-split"></div>
+
 <h2 class="section">Αναθέτουσες αρχές</h2>
 <div id="by-auth"><p style="color:var(--mute)">Φόρτωση…</p></div>
 
 <h2 class="section">Αναθέσεις ανά έτος</h2>
 <div id="by-year"></div>
+
+<h2 class="section" id="cpv-heading">Κατηγορίες CPV</h2>
+<div id="cpv-breakdown"><p style="color:var(--mute)">Φόρτωση…</p></div>
+
+<h2 class="section">Πρόσφατες αναθέσεις <span id="recent-year-label" style="color:var(--cu)"></span></h2>
+<div id="recent-list"><p style="color:var(--mute)">Φόρτωση…</p></div>
 
 <h2 class="section">Σήματα ελέγχου</h2>
 <div class="list" id="sup-cases"><p style="color:var(--mute)">Φόρτωση…</p></div>

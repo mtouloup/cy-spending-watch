@@ -116,6 +116,8 @@ table.data .pct{text-align:right;color:var(--mute);font-size:14px}
 .muni-stat .l{color:var(--mute)}.muni-stat .r{font-weight:600;font-variant-numeric:tabular-nums}
 .conc-badge{display:inline-block;padding:3px 8px;border-radius:6px;font-size:13px;font-weight:600;margin-top:8px}
 .conc-hi{background:var(--cu);color:var(--bg)}.conc-mid{background:var(--cu2);color:var(--cu)}.conc-lo{background:var(--line);color:var(--mute)}
+.badge{display:inline-block;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:600;background:var(--line);color:var(--mute)}
+.neg-badge{background:#fff3cd;color:#7a4f00}
 /* section heads */
 h2.section{font-size:20px;font-weight:800;margin:36px 0 14px;padding-top:28px;
   border-top:1px solid var(--line)}

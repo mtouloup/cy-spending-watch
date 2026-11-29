@@ -17,10 +17,21 @@
 <h1 class="page-title">Ανάδοχοι</h1>
 <p class="page-sub">Εταιρείες και φυσικά πρόσωπα που ανέλαβαν δημόσιες συμβάσεις στην Κύπρο (2 ή περισσότερες αναθέσεις).</p>
 </div>
-<div style="display:flex;gap:12px;align-items:center;margin-bottom:16px;flex-wrap:wrap">
-<input id="sq" type="search" placeholder="Αναζήτηση αναδόχου…" style="flex:1;min-width:200px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;font:inherit;background:var(--card);color:inherit">
-<span id="scount" style="color:var(--mute);font-size:14px;white-space:nowrap"></span>
+
+<div class="tools" style="margin-bottom:12px;flex-wrap:wrap;gap:10px">
+<input id="sq" type="search" placeholder="Αναζήτηση αναδόχου…" aria-label="Αναζήτηση αναδόχου" style="flex:2 1 220px">
+<input id="sauth" type="search" placeholder="Φίλτρο αρχής…" aria-label="Φίλτρο αναθέτουσας αρχής" style="flex:2 1 180px">
+<select id="ssort" aria-label="Ταξινόμηση" style="flex:0 0 auto">
+  <option value="total">Κατά ποσό</option>
+  <option value="tenders">Κατά αριθμό αναθέσεων</option>
+  <option value="auths">Κατά αριθμό φορέων</option>
+</select>
+<label style="display:flex;align-items:center;gap:6px;font-size:14px;white-space:nowrap;cursor:pointer;min-height:44px">
+  <input id="ssolo" type="checkbox" style="width:18px;height:18px;cursor:pointer"> Μόνο «Ένας πελάτης»
+</label>
+<span class="count" id="scount"></span>
 </div>
+
 <div id="slist" class="muni-grid"></div>
 <button id="smoreBtn" class="more-btn" hidden>Περισσότερα</button>
 
@@ -37,7 +48,9 @@
 const eur=n=>'€'+Math.round(n).toLocaleString('el-GR');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let ALL=[], shown=50;
+
 function card(s){
+  const soloBadge=s.solo_client?`<span class="conc-badge conc-hi" style="display:inline-block;margin-top:8px">Ένας πελάτης ${Math.round(s.top_share*100)}%</span>`:'';
   return `<a href="/cy-spending-watch/supplier/${esc(s.slug)}.html" class="muni-card">
 <p class="muni-name">${esc(s.name)}</p>
 <div class="muni-stats">
@@ -45,16 +58,35 @@ function card(s){
 <div class="muni-stat"><span class="l">Αναθέσεις</span><span class="r">${s.n_tenders.toLocaleString('el-GR')}</span></div>
 <div class="muni-stat"><span class="l">Αναθέτουσες αρχές</span><span class="r">${s.n_authorities}</span></div>
 <div class="muni-stat"><span class="l">Κύρια αρχή</span><span class="r" style="font-size:12px;text-align:right;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc((s.top_authority||'').slice(0,45))}</span></div>
-</div></a>`;
+</div>${soloBadge}</a>`;
 }
-function render(){
+
+function rows(){
   const q=(document.getElementById('sq').value||'').toLowerCase();
-  const r=q?ALL.filter(s=>(s.name+' '+s.top_authority).toLowerCase().includes(q)):ALL;
+  const auth=(document.getElementById('sauth').value||'').toLowerCase();
+  const solo=document.getElementById('ssolo').checked;
+  const sort=document.getElementById('ssort').value;
+  let r=ALL;
+  if(q) r=r.filter(s=>(s.name+' '+s.top_authority).toLowerCase().includes(q));
+  if(auth) r=r.filter(s=>(s.top_authority||'').toLowerCase().includes(auth));
+  if(solo) r=r.filter(s=>s.solo_client);
+  r=[...r].sort((a,b)=>{
+    if(sort==='tenders') return b.n_tenders-a.n_tenders;
+    if(sort==='auths') return b.n_authorities-a.n_authorities;
+    return b.total-a.total;
+  });
+  return r;
+}
+
+function render(){
+  const r=rows();
   document.getElementById('scount').textContent=r.length.toLocaleString('el-GR')+' ανάδοχοι';
-  document.getElementById('slist').innerHTML=r.slice(0,shown).map(card).join('');
+  document.getElementById('slist').innerHTML=r.length?r.slice(0,shown).map(card).join(''):'<p class="empty">Κανένας ανάδοχος με αυτά τα φίλτρα.</p>';
   document.getElementById('smoreBtn').hidden=r.length<=shown;
 }
-document.getElementById('sq').addEventListener('input',()=>{shown=50;render()});
+
+['sq','sauth','ssort'].forEach(id=>document.getElementById(id).addEventListener('input',()=>{shown=50;render()}));
+document.getElementById('ssolo').addEventListener('change',()=>{shown=50;render()});
 document.getElementById('smoreBtn').addEventListener('click',()=>{shown+=50;render()});
 fetch('/cy-spending-watch/data/suppliers.json').then(r=>r.json()).then(d=>{ALL=d;render()});
 }
