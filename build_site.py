@@ -1,0 +1,870 @@
+"""Build the cy-spending-watch static site.
+
+Reads data/tenders_scored.csv, data/all_awards.csv, data/data_issues.csv
+and writes docs/ (HTML + JSON) ready for GitHub Pages.
+"""
+import csv, io, json, re, unicodedata
+from html import escape as esc
+from pathlib import Path
+from datetime import datetime, timezone
+
+ROOT = Path(__file__).parent
+DATA = ROOT / "data"
+DOCS = ROOT / "docs"
+
+AS_OF = datetime.now(timezone.utc).strftime("%d/%m/%Y")
+
+# ── utilities ─────────────────────────────────────────────────────────────────
+
+def slugify(text):
+    """Greek name → safe ASCII slug for filenames and URLs."""
+    text = unicodedata.normalize("NFD", text)
+    text = "".join(c for c in text if unicodedata.category(c) != "Mn")
+    greek = {"α":"a","β":"v","γ":"g","δ":"d","ε":"e","ζ":"z","η":"i","θ":"th",
+             "ι":"i","κ":"k","λ":"l","μ":"m","ν":"n","ξ":"x","ο":"o","π":"p",
+             "ρ":"r","σ":"s","ς":"s","τ":"t","υ":"y","φ":"f","χ":"ch","ψ":"ps","ω":"o"}
+    r = text.lower()
+    r = "".join(greek.get(c, c) for c in r)
+    r = re.sub(r"[^a-z0-9]+", "-", r)
+    return r.strip("-")
+
+def eur(n):
+    """Format number as € with Greek thousands separator."""
+    if not n or n != n: return "—"
+    n = int(round(float(n)))
+    return "€" + f"{n:,}".replace(",", ".")
+
+def parse_flags(flag_str):
+    """Convert scorer semicolon-delimited flag string to structured list."""
+    if not flag_str or str(flag_str) in ("", "nan"):
+        return []
+    flags = []
+    for f in str(flag_str).split("; "):
+        f = f.strip()
+        if not f:
+            continue
+        if m := re.match(r"award (\d+)% above estimate", f):
+            flags.append(["o", m.group(1)])
+        elif "negotiated without publication" in f:
+            flags.append(["n", "1" if "medicine" in f else "0"])
+        elif m := re.match(r"open tender with only (\d+) days to bid", f):
+            flags.append(["w", m.group(1)])
+        elif m := re.match(r"winner has (\d+) awards and (\d+)%", f):
+            flags.append(["c", m.group(1), m.group(2)])
+        elif "3+ summary awards" in f:
+            flags.append(["s"])
+        elif m := re.match(r"DATA: award is (\d+)x", f):
+            flags.append(["d", m.group(1)])
+        elif "DATA: no estimate" in f:
+            flags.append(["d", ""])
+    return flags
+
+def norm_supplier(name):
+    """Basic name normalisation: strip spaces, uppercase, remove punctuation."""
+    if not name:
+        return ""
+    return re.sub(r"[\s\.,\-/]+", "", str(name).upper())
+
+# ── data loading ──────────────────────────────────────────────────────────────
+
+def load_tenders():
+    path = DATA / "tenders_scored.csv"
+    rows = []
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        for r in csv.DictReader(f):
+            rows.append(r)
+    return rows
+
+def load_awards():
+    path = DATA / "all_awards.csv"
+    import pandas as pd
+    d = pd.read_csv(path, encoding="utf-8-sig", low_memory=False)
+    d.columns = [c.strip() for c in d.columns]
+    for c in ["Estimated Value", "AWARDEDCONTRVALUE"]:
+        d[c] = pd.to_numeric(d[c], errors="coerce").fillna(0)
+    d["AWARDDATE"] = pd.to_datetime(d["AWARDDATE"], format="mixed", dayfirst=True, errors="coerce")
+    d["year"] = d["AWARDDATE"].dt.year
+    d["quarter"] = d["AWARDDATE"].dt.to_period("Q").astype(str).replace("NaT", "")
+    # drop placeholder suppliers
+    d = d[~d["EONAME"].astype(str).str.contains(
+        r"^Αγορές|^Ηλεκτρονικές \(online\)", regex=True, na=False)]
+    return d
+
+# ── JSON data generation ──────────────────────────────────────────────────────
+
+def build_cases_json(tenders):
+    """Build cases.json from tenders_scored rows (flagged + data issues)."""
+    cases = []
+    total = 0
+    for r in tenders:
+        total += 1
+        score = int(float(r.get("score") or 0))
+        is_err = r.get("data_issue", "").strip().lower() in ("true", "1")
+        flags = parse_flags(r.get("flags", ""))
+        if score == 0 and not is_err:
+            continue  # skip unflagged clean tenders
+        v = float(r.get("awarded") or 0)
+        e = float(r.get("estimate") or 0)
+        d_raw = str(r.get("award_date", ""))
+        # parse ISO or dd-mm-yyyy into YYYY-MM-DD
+        d_iso = ""
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%d-%m-%Y %H:%M:%S", "%d/%m/%Y %H:%M"):
+            try:
+                d_iso = datetime.strptime(d_raw[:19], fmt[:len(d_raw[:19])]).strftime("%Y-%m-%d")
+                break
+            except Exception:
+                pass
+        cases.append({
+            "i": r.get("CFTID", ""),
+            "s": score if not is_err else 0,
+            "a": r.get("authority", ""),
+            "t": r.get("title", ""),
+            "f": flags,
+            "v": v,
+            "e": e,
+            "d": d_iso,
+            "w": r.get("main_winner", ""),
+            "p": r.get("procedure", ""),
+            "x": is_err,
+        })
+    return {"meta": {"total": total, "as_of": AS_OF}, "cases": cases}
+
+def build_overview_json(awards):
+    """Build money overview data."""
+    import numpy as np
+    # exclude data-error records
+    clean = awards[awards["AWARDEDCONTRVALUE"] < 50_000_000]  # crude cap
+
+    by_year = (clean.groupby("year")["AWARDEDCONTRVALUE"]
+               .sum().dropna().sort_index()
+               .apply(lambda x: round(float(x), 2)))
+    by_year = {str(int(k)): v for k, v in by_year.items() if 2000 <= k <= 2030}
+
+    top_bodies = (clean.groupby("ORGANIZATIONNAME")["AWARDEDCONTRVALUE"]
+                  .sum().sort_values(ascending=False).head(20))
+    top_bodies = [{"name": k, "total": round(float(v), 2)}
+                  for k, v in top_bodies.items()]
+
+    top_awards = (clean.groupby("CFTID").agg(
+                      auth=("ORGANIZATIONNAME", "first"),
+                      title=("CFTTITLE", "first"),
+                      total=("AWARDEDCONTRVALUE", "sum"),
+                      date=("AWARDDATE", "max")).sort_values("total", ascending=False).head(20))
+    top_awards = [{"auth": r.auth, "title": r.title,
+                   "total": round(float(r.total), 2),
+                   "date": r.date.strftime("%Y-%m-%d") if r.date == r.date else ""}
+                  for _, r in top_awards.iterrows()]
+
+    grand_total = round(float(clean["AWARDEDCONTRVALUE"].sum()), 2)
+    return {"grand_total": grand_total, "by_year": by_year,
+            "top_bodies": top_bodies, "top_awards": top_awards}
+
+def build_municipality_data(awards, tenders_map):
+    """Build per-municipality JSON data files. Returns list of summary dicts."""
+    munis_raw = awards[awards["ORGANIZATIONNAME"].str.contains("Δήμος", na=False)]
+    # exclude suspected data errors (ratio > 20)
+    munis_raw = munis_raw[munis_raw["AWARDEDCONTRVALUE"] < 50_000_000]
+
+    summaries = []
+    for auth, grp in munis_raw.groupby("ORGANIZATIONNAME"):
+        if len(grp) < 3:
+            continue
+        total = float(grp["AWARDEDCONTRVALUE"].sum())
+        n_tenders = grp["CFTID"].nunique()
+        n_suppliers = grp["EONAME"].nunique()
+        slug = slugify(auth)
+
+        # top 10 suppliers by amount
+        sup = (grp.groupby("EONAME")["AWARDEDCONTRVALUE"]
+               .sum().sort_values(ascending=False).head(10))
+        top10 = [{"name": k, "total": round(float(v), 2),
+                  "n": int(grp[grp["EONAME"] == k]["CFTID"].nunique()),
+                  "share": round(float(v) / total, 4) if total > 0 else 0}
+                 for k, v in sup.items()]
+        top3_share = round(sum(x["share"] for x in top10[:3]), 4)
+
+        # concentration by quarter
+        by_q = {}
+        for q, qgrp in grp.groupby("quarter"):
+            if not q or q == "":
+                continue
+            qtot = float(qgrp["AWARDEDCONTRVALUE"].sum())
+            if qtot == 0:
+                continue
+            qtop3 = (qgrp.groupby("EONAME")["AWARDEDCONTRVALUE"]
+                     .sum().sort_values(ascending=False).head(3).sum())
+            by_q[str(q)] = round(float(qtop3) / qtot, 4)
+        by_quarter = [{"q": k, "share": v} for k, v in sorted(by_q.items())]
+
+        # repeat winners (3+ awards in any 12-month window; simplified: total count)
+        win_counts = grp.groupby("EONAME").agg(
+            n=("CFTID", "nunique"),
+            total=("AWARDEDCONTRVALUE", "sum"),
+            n_summary=("Procedure El", lambda s: s.str.contains("Συνοπτική", na=False).sum()),
+            n_neg=("Procedure El", lambda s: s.str.contains("Διαπραγμάτευση", na=False).sum()),
+        )
+        repeat = win_counts[win_counts["n"] >= 3].sort_values("total", ascending=False).head(15)
+        repeat_list = [{"name": k, "n": int(r["n"]),
+                        "n_summary": int(r["n_summary"]), "n_neg": int(r["n_neg"]),
+                        "total": round(float(r["total"]), 2)}
+                       for k, r in repeat.iterrows()]
+
+        # flagged cases for this municipality (from tenders_map)
+        cases = [c for c in tenders_map if c.get("a") == auth and
+                 (c.get("s", 0) > 0 or c.get("x"))]
+        cases = sorted(cases, key=lambda c: c.get("s", 0), reverse=True)[:50]
+
+        muni_data = {
+            "name": auth, "slug": slug, "total": round(total, 2),
+            "n_tenders": n_tenders, "n_suppliers": n_suppliers,
+            "top3_share": top3_share, "top10": top10,
+            "by_quarter": by_quarter, "repeat": repeat_list,
+            "cases": cases,
+        }
+
+        summaries.append({
+            "name": auth, "slug": slug, "total": round(total, 2),
+            "n_tenders": n_tenders, "n_suppliers": n_suppliers,
+            "top3_share": top3_share,
+            "top_supplier": top10[0]["name"] if top10 else "",
+        })
+
+        # write per-municipality JSON
+        (DOCS / "data" / "muni").mkdir(parents=True, exist_ok=True)
+        (DOCS / "data" / "muni" / f"{slug}.json").write_text(
+            json.dumps(muni_data, ensure_ascii=False), encoding="utf-8")
+
+    summaries.sort(key=lambda x: x["total"], reverse=True)
+    return summaries
+
+# ── shared HTML fragments ─────────────────────────────────────────────────────
+
+SHARED_CSS = r"""
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#121416);--ink:light-dark(#13181c,#eceef0);
+  --mute:light-dark(#5a6570,#9aa4ad);--line:light-dark(#e3e6e9,#2a2f34);
+  --card:light-dark(#ffffff,#181b1e);--cu:light-dark(#b8561a,#e88a4a);
+  --cu2:light-dark(#fbeee4,#3a2618);--warn:light-dark(#8a5a00,#f0c060);
+  --warnbg:light-dark(#fff4d6,#33290f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:16px/1.5 Commissioner,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+a{color:var(--cu);text-decoration:none}a:hover{text-decoration:underline}
+/* nav */
+.nav{background:var(--card);border-bottom:1px solid var(--line);
+  display:flex;align-items:center;gap:0;padding:0 max(4vw,16px);min-height:52px;
+  position:sticky;top:0;z-index:10}
+.nav-brand{font-weight:800;font-size:15px;color:var(--ink);white-space:nowrap;
+  padding:12px 20px 12px 0;border-right:1px solid var(--line);margin-right:8px;flex-shrink:0}
+.nav-brand:hover{text-decoration:none;color:var(--cu)}
+.nav-links{display:flex;flex-wrap:wrap;gap:0;overflow:hidden}
+.nav-link{font-size:14px;font-weight:500;color:var(--mute);padding:16px 12px;
+  white-space:nowrap;border-bottom:2px solid transparent}
+.nav-link:hover{color:var(--ink);text-decoration:none}
+.nav-link.active{color:var(--cu);border-bottom-color:var(--cu)}
+/* layout */
+.wrap{max-width:1240px;margin:0 auto;padding:clamp(20px,3vw,40px) max(4vw,16px) 48px}
+/* headers */
+.page-header{border-bottom:2px solid var(--ink);padding-bottom:18px;margin-bottom:28px}
+.page-title{font-weight:800;font-size:clamp(28px,4vw,44px);line-height:1.05;
+  letter-spacing:-.02em;margin:0;text-wrap:balance}
+.page-sub{color:var(--mute);margin:8px 0 0;max-width:62ch}
+/* kpis */
+.kpis{display:flex;gap:28px;flex-wrap:wrap;margin-top:16px}
+.kpi b{display:block;font-weight:800;font-size:28px;line-height:1;font-variant-numeric:tabular-nums}
+.kpi span{color:var(--mute);font-size:14px}
+.kpi.hot b{color:var(--cu)}
+/* tabs */
+.tabs{display:flex;gap:8px;margin:22px 0 14px;flex-wrap:wrap}
+.tab{font:inherit;font-weight:600;border:1px solid var(--line);background:transparent;
+  color:var(--ink);padding:10px 16px;border-radius:999px;min-height:44px;cursor:pointer}
+.tab[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+/* signal bars */
+.sig{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));
+  gap:6px 28px;margin-bottom:18px}
+.sbar{display:grid;grid-template-columns:minmax(0,1fr) 3.2em;gap:4px 10px;
+  align-items:center;font:inherit;text-align:left;background:none;border:0;
+  border-radius:8px;padding:8px;color:var(--ink);cursor:pointer;min-height:44px}
+.sbar:hover{background:var(--cu2)}.sbar[aria-pressed=true]{background:var(--cu2);outline:2px solid var(--cu)}
+.sbar .lab{font-size:15px;font-weight:500}.sbar .n{text-align:right;font-weight:800;font-variant-numeric:tabular-nums}
+.sbar .tr{grid-column:1/-1;height:6px;background:var(--line);border-radius:3px;overflow:hidden}
+.sbar .tr i{display:block;height:100%;background:var(--cu);border-radius:3px}
+/* tools row */
+.tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+input[type=search],select{font:inherit;font-size:16px;color:var(--ink);
+  background:var(--card);border:1px solid var(--line);border-radius:10px;
+  padding:10px 12px;min-height:44px}
+input[type=search]{flex:1 1 260px}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--cu);outline-offset:2px}
+.count{color:var(--mute);font-size:14px;margin-left:auto}
+/* case cards */
+.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr));gap:14px}
+.case{display:grid;grid-template-columns:64px minmax(0,1fr);gap:14px;
+  background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;
+  cursor:pointer;text-align:left;font:inherit;color:inherit;width:100%}
+.case:hover{border-color:var(--mute)}
+.score{border-radius:10px;display:grid;place-items:center;align-content:center;
+  height:64px;background:var(--cu2);color:var(--cu)}
+.score b{font-size:26px;font-weight:800;line-height:1}.score small{font-size:13px;color:var(--mute)}
+.score.hi{background:var(--cu);color:var(--bg)}.score.hi small{color:var(--bg);opacity:.8}
+.score.err{background:var(--warnbg);color:var(--warn);font-size:22px;font-weight:800}
+.auth{font-size:14px;color:var(--mute);margin:0}
+.ttl{font-weight:600;margin:2px 0 8px;line-height:1.35;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.open .ttl{-webkit-line-clamp:unset}
+.why{display:flex;flex-direction:column;gap:4px;margin:0 0 10px;padding:0;list-style:none}
+.why li{font-size:15px;padding-left:14px;position:relative}
+.why li::before{content:"";position:absolute;left:0;top:.62em;width:6px;height:6px;
+  border-radius:50%;background:var(--cu)}
+.why li.d::before{background:var(--warn)}
+.meta{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--mute)}
+.meta b{color:var(--ink);font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.more{display:none;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:14px}
+.open .more{display:block}
+.more dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:0 0 10px}
+.more dt{color:var(--mute)}.more dd{margin:0;overflow-wrap:anywhere}
+.btn{font:inherit;font-weight:600;font-size:14px;border:1px solid var(--line);
+  background:var(--bg);color:var(--ink);border-radius:8px;padding:8px 12px;
+  min-height:40px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.load{display:flex;justify-content:center;margin-top:20px}
+.empty{color:var(--mute);padding:40px 0;text-align:center}
+/* tables */
+table.data{width:100%;border-collapse:collapse;margin:16px 0;font-size:15px}
+table.data th{font-weight:600;text-align:left;padding:10px 12px;
+  border-bottom:2px solid var(--ink);font-size:13px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+table.data td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+table.data tr:hover td{background:var(--cu2)}
+table.data .num{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+table.data .pct{text-align:right;color:var(--mute);font-size:14px}
+/* bar in table */
+.bar-cell{display:flex;align-items:center;gap:8px;min-width:80px}
+.bar-cell .bar{flex:1;height:6px;background:var(--line);border-radius:3px;overflow:hidden;min-width:40px}
+.bar-cell .bar i{display:block;height:100%;background:var(--cu);border-radius:3px}
+/* municipality card grid */
+.muni-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:14px;margin-top:20px}
+.muni-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;
+  display:block;color:var(--ink);transition:border-color .15s}
+.muni-card:hover{border-color:var(--cu);text-decoration:none}
+.muni-name{font-weight:700;font-size:17px;margin:0 0 12px}
+.muni-stats{display:flex;flex-direction:column;gap:4px}
+.muni-stat{display:flex;justify-content:space-between;font-size:14px}
+.muni-stat .l{color:var(--mute)}.muni-stat .r{font-weight:600;font-variant-numeric:tabular-nums}
+.conc-badge{display:inline-block;padding:3px 8px;border-radius:6px;font-size:13px;font-weight:600;margin-top:8px}
+.conc-hi{background:var(--cu);color:var(--bg)}.conc-mid{background:var(--cu2);color:var(--cu)}.conc-lo{background:var(--line);color:var(--mute)}
+/* section heads */
+h2.section{font-size:20px;font-weight:800;margin:36px 0 14px;padding-top:28px;
+  border-top:1px solid var(--line)}
+h2.section:first-of-type{border-top:none;padding-top:0;margin-top:0}
+/* footer */
+.footer{border-top:1px solid var(--line);margin-top:40px;padding:20px max(4vw,16px)}
+.footer p{color:var(--mute);font-size:14px;margin:0 0 4px;max-width:80ch}
+.disclaimer{font-style:italic}
+/* note box */
+.note{margin-top:28px;padding:14px 16px;border-radius:10px;background:var(--cu2);
+  color:var(--mute);font-size:14px;max-width:72ch}
+/* year bars in overview */
+.year-row{display:grid;grid-template-columns:60px minmax(0,1fr) 140px;gap:0 14px;
+  align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.year-row .yr{font-weight:600;font-size:15px}
+.year-row .bar{height:14px;background:var(--cu);border-radius:4px;min-width:2px}
+.year-row .amt{text-align:right;font-variant-numeric:tabular-nums;font-size:15px;font-weight:600}
+/* responsive */
+@media(max-width:700px){
+  .kpis{gap:20px}.kpi b{font-size:24px}.count{margin-left:0;width:100%}
+  .nav-brand{font-size:13px;padding-right:12px;margin-right:4px}
+}
+@media(max-width:600px){
+  .kpis{gap:16px;flex-wrap:nowrap}.kpi b{font-size:21px}.kpi span{font-size:13px}
+  .tabs{margin:16px 0 8px;gap:6px}.tab{padding:8px 12px;font-size:15px}
+  .sig{gap:0;margin-bottom:10px}.sbar{min-height:38px;padding:5px 8px;gap:3px 10px}
+  .sbar .lab{font-size:14px}.sbar .tr{height:4px}
+}
+@media(max-width:420px){
+  .case{grid-template-columns:52px minmax(0,1fr);padding:14px;gap:12px}.score{height:52px}
+  .score b{font-size:22px}.nav-links{display:none}
+}
+"""
+
+GOOGLE_FONTS = '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;500;600;800&display=swap">'
+
+
+def nav_html(active="feed"):
+    items = [
+        ("feed", "/cy-spending-watch/", "Σήματα ελέγχου"),
+        ("municipalities", "/cy-spending-watch/municipality/", "Δήμοι"),
+        ("overview", "/cy-spending-watch/overview.html", "Τα χρήματά μας"),
+        ("data-issues", "/cy-spending-watch/data-issues.html", "Λάθη δεδομένων"),
+        ("method", "/cy-spending-watch/method.html", "Μεθοδολογία"),
+    ]
+    links = "".join(
+        f'<a href="{href}" class="nav-link{" active" if k == active else ""}">{label}</a>'
+        for k, href, label in items
+    )
+    return (f'<nav class="nav">'
+            f'<a href="/cy-spending-watch/" class="nav-brand">Πού πάει το δημόσιο χρήμα;</a>'
+            f'<div class="nav-links">{links}</div>'
+            f'</nav>')
+
+
+def page_shell(title, body, active_nav="feed", *, extra_head="", root_rel=""):
+    css_path = f"{root_rel}style.css"
+    return f"""<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{esc(title)} · Δημόσιες Συμβάσεις Κύπρου</title>
+{GOOGLE_FONTS}
+<link rel="stylesheet" href="{css_path}">
+{extra_head}
+</head>
+<body>
+{nav_html(active_nav)}
+<main>
+<div class="wrap">
+{body}
+</div>
+</main>
+<footer class="footer">
+<p>Δεδομένα: <a href="https://data.gov.cy/el/dataset/780">data.gov.cy</a>, Γενικό Λογιστήριο, άδεια CC BY 4.0.
+Τελευταία ενημέρωση: {AS_OF}. <a href="/cy-spending-watch/method.html">Μεθοδολογία</a> ·
+<a href="https://github.com/mtouloup/cy-spending-watch/issues">Αναφορά προβλήματος</a>.</p>
+<p class="disclaimer">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.</p>
+</footer>
+</body>
+</html>"""
+
+# ── page builders ─────────────────────────────────────────────────────────────
+
+CASE_JS = r"""
+{
+const SIG={
+  o:{l:'Ανάθεση πάνω από την εκτίμηση'},
+  n:{l:'Διαπραγμάτευση χωρίς δημοσίευση'},
+  c:{l:'Συγκέντρωση σε έναν ανάδοχο'},
+  s:{l:'Πιθανός κατακερματισμός'},
+  w:{l:'Πολύ σύντομη προθεσμία'}
+};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur=n=>'€'+Math.round(n).toLocaleString('el-GR');
+const dt=s=>{if(!s)return'—';const[y,m,d]=s.split('-');return d+'/'+m+'/'+y};
+const why=f=>{switch(f[0]){
+  case 'o':return 'Ανάθεση '+f[1]+'% πάνω από την εκτίμηση';
+  case 'n':return 'Διαπραγμάτευση χωρίς δημοσίευση'+(f[1]==='1'?' (φάρμακο, συνήθως μοναδικός προμηθευτής)':'');
+  case 'w':return 'Ανοικτός διαγωνισμός με μόνο '+f[1]+' ημέρες για προσφορές';
+  case 'c':return 'Ο ανάδοχος έχει '+f[1]+' αναθέσεις και το '+f[2]+'% της δαπάνης του φορέα';
+  case 's':return '3+ συνοπτικές αναθέσεις στον ίδιο ανάδοχο, ίδια κατηγορία CPV, μέσα σε 60 ημέρες';
+  case 'd':return f[1]?'Πιθανό λάθος καταχώρισης: η ανάθεση είναι '+f[1]+'× την εκτίμηση':'Δεν δηλώθηκε εκτίμηση για μεγάλη ανάθεση';
+}return f[0]};
+
+let ALL=[],view='sig',sig=null,shown=30;
+const $=id=>document.getElementById(id);
+const META=window._META||{total:0,as_of:''};
+
+function kpis(){
+  const flagged=ALL.filter(r=>!r.x).length,errs=ALL.filter(r=>r.x).length,
+        multi=ALL.filter(r=>!r.x&&r.f.length>=2).length;
+  $('kpis').innerHTML=[
+    [META.total.toLocaleString('el-GR'),'διαγωνισμοί (σύνολο)'],
+    [flagged.toLocaleString('el-GR'),'με σήμα ελέγχου',1],
+    [multi,'με 2+ σήματα'],
+    [errs,'πιθανά λάθη δεδομένων']
+  ].map(k=>'<div class="kpi'+(k[2]?' hot':'')+'"><b>'+esc(k[0])+'</b><span>'+esc(k[1])+'</span></div>').join('');
+}
+function bars(){
+  if(view==='err'){$('sig').innerHTML='';return}
+  const base=ALL.filter(r=>!r.x);
+  const cnt=Object.fromEntries(Object.keys(SIG).map(k=>[k,base.filter(r=>r.f.some(f=>f[0]===k)).length]));
+  const max=Math.max(...Object.values(cnt),1);
+  $('sig').innerHTML=Object.keys(SIG).map(k=>`<button class="sbar" data-k="${k}" aria-pressed="${sig===k}"><span class="lab">${esc(SIG[k].l)}</span><span class="n">${cnt[k].toLocaleString('el-GR')}</span><span class="tr"><i style="width:${(cnt[k]/max*100).toFixed(1)}%"></i></span></button>`).join('');
+}
+function rows(){
+  const q=$('q').value.trim().toLowerCase();
+  let r=ALL.filter(x=>view==='err'?x.x:!x.x);
+  if(sig&&view==='sig')r=r.filter(x=>x.f.some(f=>f[0]===sig));
+  if(q)r=r.filter(x=>(x.a+' '+x.w+' '+x.t+' '+x.i).toLowerCase().includes(q));
+  const k=$('sort').value;
+  r=[...r].sort(k==='v'?(a,b)=>b.v-a.v:k==='d'?(a,b)=>b.d.localeCompare(a.d):(a,b)=>b.s-a.s||b.v-a.v);
+  return r;
+}
+function card(r){
+  const sc=r.x?'<div class="score err" aria-label="Πιθανό λάθος">!</div>':
+    `<div class="score${r.s>=25?' hi':''}"><b>${r.s}</b><small>/100</small></div>`;
+  const est=r.e>0?eur(r.e):'—';
+  return `<article class="case" tabindex="0" data-i="${esc(r.i)}">${sc}<div>
+<p class="auth">${esc(r.a)}</p><p class="ttl">${esc(r.t)}</p>
+<ul class="why">${r.f.map(f=>`<li class="${f[0]==='d'?'d':''}">${esc(why(f))}</li>`).join('')}</ul>
+<div class="meta"><span>Ανάθεση <b>${eur(r.v)}</b></span><span>Εκτίμηση <b>${est}</b></span><span><b>${dt(r.d)}</b></span></div>
+<div class="more"><dl><dt>Ανάδοχος</dt><dd>${esc(r.w)}</dd><dt>Διαδικασία</dt><dd>${esc(r.p)}</dd><dt>Αρ. CfT</dt><dd>${esc(r.i)}</dd></dl>
+<div class="acts"><button class="btn cp" data-i="${esc(r.i)}">Αντιγραφή αρ. CfT</button></div></div>
+</div></article>`;
+}
+function render(){
+  const r=rows();
+  $('count').textContent=r.length.toLocaleString('el-GR')+(r.length===1?' υπόθεση':' υποθέσεις');
+  $('list').innerHTML=r.length?r.slice(0,shown).map(card).join(''):'<p class="empty">Καμία υπόθεση με αυτά τα φίλτρα.</p>';
+  $('moreBtn').hidden=r.length<=shown;
+}
+function setView(v){view=v;sig=null;shown=30;$('tab-sig').setAttribute('aria-pressed',v==='sig');$('tab-err').setAttribute('aria-pressed',v==='err');bars();render()}
+$('tab-sig').addEventListener('click',()=>setView('sig'));
+$('tab-err').addEventListener('click',()=>setView('err'));
+$('sig').addEventListener('click',e=>{const b=e.target.closest('.sbar');if(!b)return;sig=sig===b.dataset.k?null:b.dataset.k;shown=30;bars();render()});
+$('q').addEventListener('input',()=>{shown=30;render()});
+$('sort').addEventListener('change',()=>{shown=30;render()});
+$('moreBtn').addEventListener('click',()=>{shown+=30;render()});
+$('list').addEventListener('click',e=>{
+  const cp=e.target.closest('.cp');
+  if(cp){e.stopPropagation();try{navigator.clipboard.writeText(cp.dataset.i).then(()=>{cp.textContent='Αντιγράφηκε'},()=>{cp.textContent=cp.dataset.i})}catch(_){cp.textContent=cp.dataset.i}return}
+  if(e.target.closest('a'))return;
+  const c=e.target.closest('.case');if(c)c.classList.toggle('open');
+});
+$('list').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.classList.contains('case')){e.preventDefault();e.target.classList.toggle('open')}});
+fetch('data/cases.json').then(r=>r.json()).then(d=>{
+  window._META=d.meta;ALL=d.cases;kpis();bars();render();
+}).catch(()=>{$('list').innerHTML='<p class="empty">Τα δεδομένα δεν φορτώθηκαν.</p>'});
+}
+"""
+
+
+def build_index_html():
+    body = """
+<div class="page-header" style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 32px;align-items:end">
+<div>
+<h1 class="page-title">Σήματα ελέγχου δημοσίων συμβάσεων</h1>
+<p class="page-sub">Αναθέσεις της Κυπριακής Δημοκρατίας 2009–σήμερα, βαθμολογημένες ως προς το τι αξίζει να ελεγχθεί πρώτα.</p>
+</div>
+<div class="kpis" id="kpis"><p style="color:var(--mute);font-size:14px">Φόρτωση…</p></div>
+</div>
+
+<div class="tabs" role="group" aria-label="Προβολή">
+<button class="tab" id="tab-sig" aria-pressed="true">Σήματα ελέγχου</button>
+<button class="tab" id="tab-err" aria-pressed="false">Πιθανά λάθη δεδομένων</button>
+</div>
+
+<div class="sig" id="sig"></div>
+
+<div class="tools">
+<input type="search" id="q" placeholder="Αναζήτηση φορέα, αναδόχου ή τίτλου" aria-label="Αναζήτηση">
+<select id="sort" aria-label="Ταξινόμηση">
+<option value="s">Κατά βαθμολογία</option>
+<option value="v">Κατά ποσό ανάθεσης</option>
+<option value="d">Πιο πρόσφατες</option>
+</select>
+<span class="count" id="count"></span>
+</div>
+
+<div class="list" id="list"><p class="empty">Φόρτωση…</p></div>
+<div class="load"><button class="btn" id="moreBtn" hidden>Περισσότερες υποθέσεις</button></div>
+
+<p class="note">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.
+Πηγή: <a href="https://data.gov.cy/el/dataset/780">data.gov.cy</a>, Γενικό Λογιστήριο, CC BY 4.0.
+Τα δεδομένα δεν περιέχουν αριθμό προσφορών.
+<a href="method.html">Μεθοδολογία →</a></p>
+"""
+    return page_shell(
+        "Σήματα ελέγχου δημοσίων συμβάσεων Κύπρου",
+        body, "feed",
+        extra_head=f"<script>{CASE_JS}</script>",
+    )
+
+
+def build_municipality_index_html(summaries):
+    cards = []
+    for m in summaries:
+        conc = m["top3_share"]
+        if conc >= 0.7:
+            badge = f'<span class="conc-badge conc-hi">Συγκέντρωση {conc*100:.0f}%</span>'
+        elif conc >= 0.5:
+            badge = f'<span class="conc-badge conc-mid">Συγκέντρωση {conc*100:.0f}%</span>'
+        else:
+            badge = f'<span class="conc-badge conc-lo">Συγκέντρωση {conc*100:.0f}%</span>'
+        cards.append(f"""<a href="/cy-spending-watch/municipality/{esc(m['slug'])}.html" class="muni-card">
+<p class="muni-name">{esc(m['name'])}</p>
+<div class="muni-stats">
+<div class="muni-stat"><span class="l">Σύνολο αναθέσεων</span><span class="r">{eur(m['total'])}</span></div>
+<div class="muni-stat"><span class="l">Αναθέσεις</span><span class="r">{m['n_tenders']:,}</span></div>
+<div class="muni-stat"><span class="l">Κορυφαίος ανάδοχος</span><span class="r" style="font-size:13px;text-align:right;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{esc(m['top_supplier'][:40])}</span></div>
+</div>
+{badge}
+</a>""")
+
+    body = f"""
+<div class="page-header">
+<h1 class="page-title">Δήμοι</h1>
+<p class="page-sub">Δημόσιες συμβάσεις που κατακυρώθηκαν ανά Δήμο, 2009–σήμερα.
+Τα ποσοστά συγκέντρωσης αφορούν στο μερίδιο των 3 κορυφαίων αναδόχων.</p>
+</div>
+<div class="muni-grid">{"".join(cards)}</div>
+<p class="note">Σημείωση: τα δεδομένα καλύπτουν μερικώς ορισμένους δήμους.
+Ο Δήμος Πάφου εμφανίζει π.χ. μόνο ~€181k για το 2026, ενώ η πραγματική δαπάνη είναι πολύ μεγαλύτερη.
+Δήμοι που συγχωνεύθηκαν το 2024 εμφανίζονται με το ιστορικό τους όνομα.</p>
+"""
+    return page_shell("Δήμοι", body, "municipalities")
+
+
+def build_municipality_page_html(slug):
+    """Generate municipality page that loads its JSON dynamically."""
+    extra_head = f"""<script>
+const SLUG={json.dumps(slug)};
+</script>"""
+    muni_js = r"""
+{
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur=n=>{if(!n||n===0)return'—';return'€'+Math.round(n).toLocaleString('el-GR')};
+const pct=n=>Math.round(n*100)+'%';
+const dt=s=>{if(!s)return'—';const[y,m,d]=s.split('-');return d+'/'+m+'/'+y};
+const why=f=>{switch(f[0]){
+  case 'o':return 'Ανάθεση '+f[1]+'% πάνω από εκτίμηση';
+  case 'n':return 'Διαπραγμάτευση χωρίς δημοσίευση'+(f[1]==='1'?' (φάρμακο)':'');
+  case 'w':return 'Ανοικτός με '+f[1]+' ημέρες για προσφορές';
+  case 'c':return f[1]+' αναθέσεις, '+f[2]+'% δαπάνης φορέα';
+  case 's':return '3+ συνοπτικές, ίδιος ανάδοχος + CPV, 60 ημέρες';
+  case 'd':return f[1]?'Λάθος καταχώρισης: '+f[1]+'×':'Χωρίς εκτίμηση';
+}return f[0]};
+
+fetch(`../data/muni/${SLUG}.json`).then(r=>r.json()).then(d=>{
+  document.getElementById('muni-name').textContent=d.name;
+  document.title=d.name+' · Δημόσιες Συμβάσεις Κύπρου';
+
+  document.getElementById('kpis').innerHTML=[
+    [eur(d.total),'Σύνολο αναθέσεων'],
+    [d.n_tenders.toLocaleString('el-GR'),'Αναθέσεις'],
+    [d.n_suppliers.toLocaleString('el-GR'),'Ανάδοχοι'],
+    [pct(d.top3_share),'Μερίδιο κορυφαίων 3',d.top3_share>=0.6?1:0],
+  ].map(k=>'<div class="kpi'+(k[2]?' hot':'')+'"><b>'+esc(k[0])+'</b><span>'+esc(k[1])+'</span></div>').join('');
+
+  const maxSup=Math.max(...d.top10.map(x=>x.total),1);
+  document.getElementById('top10').innerHTML='<table class="data"><thead><tr><th>#</th><th>Ανάδοχος</th><th class="num">Ποσό</th><th class="pct">Μερίδιο</th><th></th></tr></thead><tbody>'+
+    d.top10.map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.name)}</td><td class="num">${eur(s.total)}</td><td class="pct">${pct(s.share)}</td><td><div class="bar-cell"><div class="bar"><i style="width:${(s.total/maxSup*100).toFixed(1)}%"></i></div></div></td></tr>`).join('')+'</tbody></table>';
+
+  if(d.repeat && d.repeat.length){
+    document.getElementById('repeat').innerHTML='<table class="data"><thead><tr><th>Ανάδοχος</th><th class="num">Αναθέσεις</th><th class="num">Συνοπτικές</th><th class="num">Διαπραγμ.</th><th class="num">Σύνολο</th></tr></thead><tbody>'+
+      d.repeat.map(r=>`<tr><td>${esc(r.name)}</td><td class="num">${r.n}</td><td class="num">${r.n_summary}</td><td class="num">${r.n_neg}</td><td class="num">${eur(r.total)}</td></tr>`).join('')+'</tbody></table>';
+  } else {
+    document.getElementById('repeat').innerHTML='<p style="color:var(--mute)">Δεν βρέθηκαν επαναλαμβανόμενοι ανάδοχοι (3+ αναθέσεις).</p>';
+  }
+
+  if(d.cases && d.cases.length){
+    document.getElementById('cases').innerHTML=d.cases.map(r=>{
+      const sc=r.x?'<div class="score err">!</div>':`<div class="score${r.s>=25?' hi':''}"><b>${r.s}</b><small>/100</small></div>`;
+      const est=r.e>0?eur(r.e):'—';
+      return `<article class="case" tabindex="0"><div>${sc}</div><div><p class="auth">${esc(r.a)}</p><p class="ttl">${esc(r.t)}</p><ul class="why">${r.f.map(f=>`<li class="${f[0]==='d'?'d':''}">${esc(why(f))}</li>`).join('')}</ul><div class="meta"><span>Ανάθεση <b>${eur(r.v)}</b></span><span>Εκτίμηση <b>${est}</b></span><span><b>${dt(r.d)}</b></span></div></div></article>`;
+    }).join('');
+  } else {
+    document.getElementById('cases').innerHTML='<p style="color:var(--mute)">Δεν βρέθηκαν σήματα ελέγχου για αυτόν τον δήμο.</p>';
+  }
+}).catch(()=>{ document.getElementById('muni-name').textContent='Σφάλμα φόρτωσης'; });
+}
+"""
+    body = f"""
+<div class="page-header">
+<h1 class="page-title" id="muni-name">Φόρτωση…</h1>
+<div class="kpis" id="kpis"></div>
+</div>
+
+<h2 class="section">Κορυφαίοι ανάδοχοι</h2>
+<div id="top10"><p style="color:var(--mute)">Φόρτωση…</p></div>
+
+<h2 class="section">Επαναλαμβανόμενοι ανάδοχοι (3+ αναθέσεις)</h2>
+<div id="repeat"><p style="color:var(--mute)">Φόρτωση…</p></div>
+
+<h2 class="section">Σήματα ελέγχου</h2>
+<div class="list" id="cases"><p style="color:var(--mute)">Φόρτωση…</p></div>
+<p class="note">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.</p>
+"""
+    return page_shell(
+        "Δήμος", body, "municipalities",
+        extra_head=extra_head + f"<script>{muni_js}</script>",
+        root_rel="../",
+    )
+
+
+def build_overview_html(overview):
+    by_year = overview["by_year"]
+    max_yr = max(by_year.values()) if by_year else 1
+    year_rows = "".join(
+        f'<div class="year-row"><span class="yr">{yr}</span>'
+        f'<div class="bar" style="width:{v/max_yr*100:.1f}%"></div>'
+        f'<span class="amt">{eur(v)}</span></div>'
+        for yr, v in sorted(by_year.items()) if 2000 <= int(yr) <= 2030
+    )
+    total = eur(overview["grand_total"])
+    top_body_rows = "".join(
+        f'<tr><td>{esc(b["name"])}</td><td class="num">{eur(b["total"])}</td></tr>'
+        for b in overview["top_bodies"]
+    )
+    top_award_rows = "".join(
+        f'<tr><td>{esc(a["auth"])}</td><td>{esc(a["title"][:60])}</td>'
+        f'<td class="num">{eur(a["total"])}</td></tr>'
+        for a in overview["top_awards"]
+    )
+    body = f"""
+<div class="page-header">
+<h1 class="page-title">Τα χρήματά μας</h1>
+<p class="page-sub">Συνολικές αναθέσεις δημοσίων συμβάσεων Κύπρου, 2009–σήμερα.
+Σύνολο (εκτός πιθανών λαθών καταχώρισης): <strong>{total}</strong>.</p>
+</div>
+
+<h2 class="section">Αναθέσεις ανά έτος</h2>
+<div style="max-width:720px">{year_rows}</div>
+
+<h2 class="section">Κορυφαίοι φορείς ανάθεσης (σύνολο)</h2>
+<table class="data" style="max-width:720px"><thead><tr><th>Φορέας</th><th class="num">Σύνολο αναθέσεων</th></tr></thead>
+<tbody>{top_body_rows}</tbody></table>
+
+<h2 class="section">Μεγαλύτερες μεμονωμένες αναθέσεις</h2>
+<table class="data"><thead><tr><th>Φορέας</th><th>Αντικείμενο</th><th class="num">Ποσό</th></tr></thead>
+<tbody>{top_award_rows}</tbody></table>
+
+<p class="note">Αφαιρούνται οι καταχωρίσεις με προφανή λάθη (π.χ. ανάθεση 112× την εκτίμηση).
+Τα δεδομένα αφορούν αναθέσεις, όχι πληρωμές· η Κύπρος δεν δημοσιεύει δεδομένα πληρωμών ανά σύμβαση.</p>
+"""
+    return page_shell("Τα χρήματά μας", body, "overview")
+
+
+def build_data_issues_html(tenders):
+    rows_html = ""
+    n = 0
+    for r in tenders:
+        is_err = r.get("data_issue", "").strip().lower() in ("true", "1")
+        if not is_err:
+            continue
+        n += 1
+        flags = parse_flags(r.get("flags", ""))
+        flag_text = "; ".join(
+            (f"Ανάθεση {f[1]}× εκτίμηση" if f[0] == "d" and f[1] else "Χωρίς εκτίμηση")
+            for f in flags if f[0] == "d"
+        ) or r.get("flags", "")
+        v = float(r.get("awarded") or 0)
+        e = float(r.get("estimate") or 0)
+        rows_html += (
+            f"<tr><td>{esc(r.get('authority',''))}</td>"
+            f"<td>{esc(str(r.get('title',''))[:80])}</td>"
+            f"<td class='num'>{eur(v)}</td>"
+            f"<td class='num'>{eur(e) if e else '—'}</td>"
+            f"<td>{esc(flag_text)}</td></tr>"
+        )
+
+    body = f"""
+<div class="page-header">
+<h1 class="page-title">Πιθανά λάθη δεδομένων</h1>
+<p class="page-sub">{n:,} καταχωρίσεις αποκλείονται από τα σύνολα επειδή δείχνουν πιθανά λάθη εισαγωγής.
+Αυτές παρουσιάζονται εδώ για διαφάνεια, όχι ως σήματα παρατυπίας.</p>
+</div>
+
+<h2 class="section">Λίστα ύποπτων καταχωρίσεων</h2>
+<table class="data">
+<thead><tr><th>Φορέας</th><th>Αντικείμενο</th><th class="num">Ανάθεση</th><th class="num">Εκτίμηση</th><th>Λόγος αποκλεισμού</th></tr></thead>
+<tbody>{rows_html}</tbody></table>
+
+<p class="note">Κριτήρια αποκλεισμού: (α) ανάθεση &gt;20× την εκτίμηση, (β) ανάθεση ακριβώς 10× ή 100× την εκτίμηση (συχνά υποδηλώνει δεκαδικό λάθος),
+(γ) μεγάλη ανάθεση (&gt;€100k) χωρίς εκτίμηση. Πηγή: data.gov.cy.</p>
+"""
+    return page_shell("Πιθανά λάθη δεδομένων", body, "data-issues")
+
+
+METHOD_BODY = """
+<div class="page-header">
+<h1 class="page-title">Μεθοδολογία</h1>
+<p class="page-sub">Πώς υπολογίζονται τα σήματα ελέγχου — τι εντοπίζουν, τι δεν εντοπίζουν.</p>
+</div>
+
+<h2 class="section">Τι είναι η βαθμολογία</h2>
+<p>Κάθε σύμβαση βαθμολογείται από 0 έως 100. Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα — δεν αποτελεί απόδειξη παρατυπίας.
+Υψηλή βαθμολογία σημαίνει ότι η σύμβαση πληροί έναν ή περισσότερους αντικειμενικούς δείκτες που μπορεί να δικαιολογούν περαιτέρω εξέταση.
+Σε πολλές περιπτώσεις υπάρχει νόμιμη εξήγηση.</p>
+
+<h2 class="section">Τα πέντε σήματα</h2>
+
+<table class="data">
+<thead><tr><th>Σήμα</th><th>Πότε ενεργοποιείται</th><th>Βάρος</th><th>Εξαιρέσεις</th></tr></thead>
+<tbody>
+<tr><td><strong>Ανάθεση πάνω από εκτίμηση</strong></td><td>Τελική ανάθεση &gt;120% της εκτιμώμενης αξίας</td><td>log₂(ratio)×15, έως 35</td><td>Αφαιρούνται οι καταχωρίσεις με ratio&gt;20× (πιθανό λάθος)</td></tr>
+<tr><td><strong>Διαπραγμάτευση χωρίς δημοσίευση</strong></td><td>Διαδικασία «Διαπραγμάτευση χωρίς προηγούμενη δημοσίευση»</td><td>15 (5 για φάρμακα CPV 336)</td><td>Φάρμακα: συνήθως πατεντωμένα, μοναδικός προμηθευτής, χαμηλότερο βάρος</td></tr>
+<tr><td><strong>Πολύ σύντομη προθεσμία</strong></td><td>Ανοικτή διαδικασία με λιγότερες από 10 ημέρες για υποβολή προσφορών</td><td>15</td><td>Μόνο για ανοικτές διαδικασίες με ημερομηνία δημοσίευσης</td></tr>
+<tr><td><strong>Συγκέντρωση σε έναν ανάδοχο</strong></td><td>Ανάδοχος με 5+ αναθέσεις ΚΑΙ 25%+ της συνολικής δαπάνης ενός φορέα</td><td>20</td><td>Αφαιρούνται placeholders (ηλεκτρονικές αγορές κ.λπ.)</td></tr>
+<tr><td><strong>Πιθανός κατακερματισμός</strong></td><td>3+ συνοπτικές αναθέσεις στον ίδιο ανάδοχο, ίδια κατηγορία CPV (3ψήφια), μέσα σε 60 ημέρες</td><td>20</td><td>Εξαιρούνται φάρμακα (CPV 336)</td></tr>
+</tbody>
+</table>
+
+<p>Η τελική βαθμολογία σταθμίζεται με τον λογάριθμο του ποσού ανάθεσης (€10M → 1.0×) ώστε μεγαλύτερα ποσά να βαρύνουν περισσότερο, και περιορίζεται στο 100.</p>
+
+<h2 class="section">Γνωστές αδυναμίες</h2>
+<ul>
+<li><strong>Αριθμός προσφορών:</strong> δεν περιλαμβάνεται στα δεδομένα — συμβάσεις με μία μόνο προσφορά (ισχυρότατο σήμα) δεν εντοπίζονται ακόμη.</li>
+<li><strong>Ορθογραφική παραλλαγή ονομάτων:</strong> «ΜΑΡΙΝΑ ΣΑΒΒΑ» και «ΜΑΡΙΝΑΣΑΒΒΑ» μετρούν ξεχωριστά — το πραγματικό μερίδιο μπορεί να είναι υψηλότερο.</li>
+<li><strong>Κάλυψη:</strong> μόνο αναθέσεις από data.gov.cy — συμβάσεις που δεν αναρτήθηκαν απουσιάζουν. Ορισμένοι δήμοι εμφανίζουν μόνο τμήμα των αναθέσεών τους.</li>
+<li><strong>Λάθη καταχώρισης:</strong> 1.891 καταχωρίσεις αποκλείονται από τα σύνολα (βλ. <a href="data-issues.html">Λάθη δεδομένων</a>).</li>
+<li><strong>Διαδικαστική κάλυψη:</strong> μερικές διαδικασίες (π.χ. πλαίσιο συμφωνιών) δεν απεικονίζονται σωστά ανά παρτίδα.</li>
+</ul>
+
+<h2 class="section">Πηγή δεδομένων και άδεια</h2>
+<p>Δεδομένα: <a href="https://data.gov.cy/el/dataset/780">data.gov.cy</a>, «Κατάλογος Δημοσίων Συμβάσεων που Κατακυρώθηκαν», Γενικό Λογιστήριο Κυπριακής Δημοκρατίας, άδεια CC BY 4.0.
+Ο κώδικας και τα επεξεργασμένα δεδομένα: <a href="https://github.com/mtouloup/cy-spending-watch">github.com/mtouloup/cy-spending-watch</a>.</p>
+
+<h2 class="section">Αποποίηση ευθύνης</h2>
+<p>Ο ιστότοπος παρουσιάζει δημόσια δεδομένα χωρίς επεξεργασία περιεχομένου. Τα σήματα ελέγχου περιγράφουν αντικειμενικά χαρακτηριστικά των συμβάσεων, όχι προθέσεις ή παρανομία. Για διόρθωση λαθών: <a href="https://github.com/mtouloup/cy-spending-watch/issues">αναφορά στο GitHub</a>.</p>
+"""
+
+
+def build_method_html():
+    return page_shell("Μεθοδολογία", METHOD_BODY, "method")
+
+
+# ── main ──────────────────────────────────────────────────────────────────────
+
+def main():
+    print("Loading data…")
+    tenders = load_tenders()
+    awards = load_awards()
+
+    # directories
+    for d in [DOCS, DOCS / "data", DOCS / "data" / "muni", DOCS / "municipality"]:
+        d.mkdir(parents=True, exist_ok=True)
+
+    # shared assets
+    (DOCS / "style.css").write_text(SHARED_CSS, encoding="utf-8")
+    (DOCS / ".nojekyll").write_text("", encoding="utf-8")
+
+    print("Building cases.json…")
+    cases_data = build_cases_json(tenders)
+    (DOCS / "data" / "cases.json").write_text(
+        json.dumps(cases_data, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8")
+    n_flagged = sum(1 for c in cases_data["cases"] if not c["x"])
+    n_issues = sum(1 for c in cases_data["cases"] if c["x"])
+    print(f"  total={cases_data['meta']['total']} flagged={n_flagged} issues={n_issues}")
+
+    print("Building overview.json…")
+    overview = build_overview_json(awards)
+    (DOCS / "data" / "overview.json").write_text(
+        json.dumps(overview, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8")
+
+    print("Building municipality data…")
+    munis = build_municipality_data(awards, cases_data["cases"])
+    (DOCS / "data" / "municipalities.json").write_text(
+        json.dumps(munis, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8")
+    print(f"  {len(munis)} municipalities")
+
+    print("Generating HTML pages…")
+    (DOCS / "index.html").write_text(build_index_html(), encoding="utf-8")
+    (DOCS / "municipality" / "index.html").write_text(
+        build_municipality_index_html(munis), encoding="utf-8")
+    for m in munis:
+        path = DOCS / "municipality" / f"{m['slug']}.html"
+        path.write_text(build_municipality_page_html(m["slug"]), encoding="utf-8")
+    (DOCS / "overview.html").write_text(build_overview_html(overview), encoding="utf-8")
+    (DOCS / "data-issues.html").write_text(build_data_issues_html(tenders), encoding="utf-8")
+    (DOCS / "method.html").write_text(build_method_html(), encoding="utf-8")
+
+    n_html = sum(1 for _ in DOCS.rglob("*.html"))
+    n_json = sum(1 for _ in DOCS.rglob("*.json"))
+    print(f"Done: {n_html} HTML files, {n_json} JSON files in docs/")
+
+
+if __name__ == "__main__":
+    main()

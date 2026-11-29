@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Μεθοδολογία · Δημόσιες Συμβάσεις Κύπρου</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;500;600;800&display=swap">
+<link rel="stylesheet" href="style.css">
+
+</head>
+<body>
+<nav class="nav"><a href="/cy-spending-watch/" class="nav-brand">Πού πάει το δημόσιο χρήμα;</a><div class="nav-links"><a href="/cy-spending-watch/" class="nav-link">Σήματα ελέγχου</a><a href="/cy-spending-watch/municipality/" class="nav-link">Δήμοι</a><a href="/cy-spending-watch/overview.html" class="nav-link">Τα χρήματά μας</a><a href="/cy-spending-watch/data-issues.html" class="nav-link">Λάθη δεδομένων</a><a href="/cy-spending-watch/method.html" class="nav-link active">Μεθοδολογία</a></div></nav>
+<main>
+<div class="wrap">
+
+<div class="page-header">
+<h1 class="page-title">Μεθοδολογία</h1>
+<p class="page-sub">Πώς υπολογίζονται τα σήματα ελέγχου — τι εντοπίζουν, τι δεν εντοπίζουν.</p>
+</div>
+
+<h2 class="section">Τι είναι η βαθμολογία</h2>
+<p>Κάθε σύμβαση βαθμολογείται από 0 έως 100. Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα — δεν αποτελεί απόδειξη παρατυπίας.
+Υψηλή βαθμολογία σημαίνει ότι η σύμβαση πληροί έναν ή περισσότερους αντικειμενικούς δείκτες που μπορεί να δικαιολογούν περαιτέρω εξέταση.
+Σε πολλές περιπτώσεις υπάρχει νόμιμη εξήγηση.</p>
+
+<h2 class="section">Τα πέντε σήματα</h2>
+
+<table class="data">
+<thead><tr><th>Σήμα</th><th>Πότε ενεργοποιείται</th><th>Βάρος</th><th>Εξαιρέσεις</th></tr></thead>
+<tbody>
+<tr><td><strong>Ανάθεση πάνω από εκτίμηση</strong></td><td>Τελική ανάθεση &gt;120% της εκτιμώμενης αξίας</td><td>log₂(ratio)×15, έως 35</td><td>Αφαιρούνται οι καταχωρίσεις με ratio&gt;20× (πιθανό λάθος)</td></tr>
+<tr><td><strong>Διαπραγμάτευση χωρίς δημοσίευση</strong></td><td>Διαδικασία «Διαπραγμάτευση χωρίς προηγούμενη δημοσίευση»</td><td>15 (5 για φάρμακα CPV 336)</td><td>Φάρμακα: συνήθως πατεντωμένα, μοναδικός προμηθευτής, χαμηλότερο βάρος</td></tr>
+<tr><td><strong>Πολύ σύντομη προθεσμία</strong></td><td>Ανοικτή διαδικασία με λιγότερες από 10 ημέρες για υποβολή προσφορών</td><td>15</td><td>Μόνο για ανοικτές διαδικασίες με ημερομηνία δημοσίευσης</td></tr>
+<tr><td><strong>Συγκέντρωση σε έναν ανάδοχο</strong></td><td>Ανάδοχος με 5+ αναθέσεις ΚΑΙ 25%+ της συνολικής δαπάνης ενός φορέα</td><td>20</td><td>Αφαιρούνται placeholders (ηλεκτρονικές αγορές κ.λπ.)</td></tr>
+<tr><td><strong>Πιθανός κατακερματισμός</strong></td><td>3+ συνοπτικές αναθέσεις στον ίδιο ανάδοχο, ίδια κατηγορία CPV (3ψήφια), μέσα σε 60 ημέρες</td><td>20</td><td>Εξαιρούνται φάρμακα (CPV 336)</td></tr>
+</tbody>
+</table>
+
+<p>Η τελική βαθμολογία σταθμίζεται με τον λογάριθμο του ποσού ανάθεσης (€10M → 1.0×) ώστε μεγαλύτερα ποσά να βαρύνουν περισσότερο, και περιορίζεται στο 100.</p>
+
+<h2 class="section">Γνωστές αδυναμίες</h2>
+<ul>
+<li><strong>Αριθμός προσφορών:</strong> δεν περιλαμβάνεται στα δεδομένα — συμβάσεις με μία μόνο προσφορά (ισχυρότατο σήμα) δεν εντοπίζονται ακόμη.</li>
+<li><strong>Ορθογραφική παραλλαγή ονομάτων:</strong> «ΜΑΡΙΝΑ ΣΑΒΒΑ» και «ΜΑΡΙΝΑΣΑΒΒΑ» μετρούν ξεχωριστά — το πραγματικό μερίδιο μπορεί να είναι υψηλότερο.</li>
+<li><strong>Κάλυψη:</strong> μόνο αναθέσεις από data.gov.cy — συμβάσεις που δεν αναρτήθηκαν απουσιάζουν. Ορισμένοι δήμοι εμφανίζουν μόνο τμήμα των αναθέσεών τους.</li>
+<li><strong>Λάθη καταχώρισης:</strong> 1.891 καταχωρίσεις αποκλείονται από τα σύνολα (βλ. <a href="data-issues.html">Λάθη δεδομένων</a>).</li>
+<li><strong>Διαδικαστική κάλυψη:</strong> μερικές διαδικασίες (π.χ. πλαίσιο συμφωνιών) δεν απεικονίζονται σωστά ανά παρτίδα.</li>
+</ul>
+
+<h2 class="section">Πηγή δεδομένων και άδεια</h2>
+<p>Δεδομένα: <a href="https://data.gov.cy/el/dataset/780">data.gov.cy</a>, «Κατάλογος Δημοσίων Συμβάσεων που Κατακυρώθηκαν», Γενικό Λογιστήριο Κυπριακής Δημοκρατίας, άδεια CC BY 4.0.
+Ο κώδικας και τα επεξεργασμένα δεδομένα: <a href="https://github.com/mtouloup/cy-spending-watch">github.com/mtouloup/cy-spending-watch</a>.</p>
+
+<h2 class="section">Αποποίηση ευθύνης</h2>
+<p>Ο ιστότοπος παρουσιάζει δημόσια δεδομένα χωρίς επεξεργασία περιεχομένου. Τα σήματα ελέγχου περιγράφουν αντικειμενικά χαρακτηριστικά των συμβάσεων, όχι προθέσεις ή παρανομία. Για διόρθωση λαθών: <a href="https://github.com/mtouloup/cy-spending-watch/issues">αναφορά στο GitHub</a>.</p>
+
+</div>
+</main>
+<footer class="footer">
+<p>Δεδομένα: <a href="https://data.gov.cy/el/dataset/780">data.gov.cy</a>, Γενικό Λογιστήριο, άδεια CC BY 4.0.
+Τελευταία ενημέρωση: 29/11/2026. <a href="/cy-spending-watch/method.html">Μεθοδολογία</a> ·
+<a href="https://github.com/mtouloup/cy-spending-watch/issues">Αναφορά προβλήματος</a>.</p>
+<p class="disclaimer">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.</p>
+</footer>
+</body>
+</html>
