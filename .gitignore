@@ -9,6 +9,9 @@ venv/
 # TED XML cache (large; ted_awards.csv is committed instead)
 data/ted_raw/
 
+# Derived intermediate file — regenerated every run from all_awards.csv + ted_awards.csv
+data/all_awards_combined.csv
+
 # Editor / OS
 .DS_Store
 Thumbs.db
