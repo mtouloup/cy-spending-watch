@@ -79,8 +79,12 @@ fetch(`../data/muni/${SLUG}.json`).then(r=>r.json()).then(d=>{
     document.getElementById('cases').innerHTML=d.cases.map(r=>{
       const sc=r.x?'<div class="score err">!</div>':`<div class="score${r.s>=25?' hi':''}"><b>${r.s}</b><small>/100</small></div>`;
       const est=r.e>0?eur(r.e):'—';
-      return `<article class="case" tabindex="0"><div>${sc}</div><div><p class="auth">${esc(r.a)}</p><p class="ttl">${esc(r.t)}</p><ul class="why">${r.f.map(f=>`<li class="${f[0]==='d'?'d':''}">${esc(why(f))}</li>`).join('')}</ul><div class="meta"><span>Ανάθεση <b>${eur(r.v)}</b></span><span>Εκτίμηση <b>${est}</b></span><span><b>${dt(r.d)}</b></span></div></div></article>`;
+      const winnersHtml=(r.ww&&r.ww.length>1)?r.ww.map(w=>`<span style="display:block">${esc(w)}</span>`).join(''):esc(r.w||'—');
+      return `<article class="case" tabindex="0"><div>${sc}</div><div><p class="auth">${esc(r.a)}</p><p class="ttl">${esc(r.t)}</p><ul class="why">${r.f.map(f=>`<li class="${f[0]==='d'?'d':''}">${esc(why(f))}</li>`).join('')}</ul><div class="meta"><span>Ανάθεση <b>${eur(r.v)}</b></span><span>Εκτίμηση <b>${est}</b></span><span><b>${dt(r.d)}</b></span></div>
+<div class="more"><h3 style="font-size:13px;font-weight:700;margin:0 0 8px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em">Πλήρη στοιχεία</h3><dl class="detail-dl"><dt>Ανάδοχος</dt><dd>${winnersHtml}</dd><dt>Διαδικασία</dt><dd>${esc(r.p||'—')}</dd><dt>Είδος σύμβασης</dt><dd>${esc(r.ct||'—')}</dd><dt>Κωδικός CPV</dt><dd>${esc(r.cpv||'—')}</dd><dt>Χρηματοδότηση ΕΕ</dt><dd>${r.eu&&r.eu.toLowerCase().includes('ναι')?'<span style="color:#2a9d5c;font-weight:700">Ναι</span>':'Όχι / άγνωστο'}</dd><dt>Αρ. CfT</dt><dd>${esc(r.i||'—')}</dd></dl></div>
+</div></article>`;
     }).join('');
+    document.getElementById('cases').addEventListener('click',e=>{const c=e.target.closest('.case');if(c)c.classList.toggle('open')});
   } else {
     document.getElementById('cases').innerHTML='<p style="color:var(--mute)">Δεν βρέθηκαν σήματα ελέγχου για αυτόν τον δήμο.</p>';
   }

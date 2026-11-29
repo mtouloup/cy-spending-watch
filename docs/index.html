@@ -109,12 +109,47 @@ function card(r){
   const sc=r.x?'<div class="score err" aria-label="Πιθανό λάθος">!</div>':
     `<div class="score${r.s>=25?' hi':''}"><b>${r.s}</b><small>/100</small></div>`;
   const est=r.e>0?eur(r.e):'—';
+  // All winners list
+  const winnersHtml=(r.ww&&r.ww.length>1)
+    ?r.ww.map(w=>`<span style="display:block">${esc(w)}</span>`).join('')
+    :esc(r.w||'—');
+  // CPV label (first 8 chars)
+  const cpvHtml=r.cpv?`${esc(r.cpv.slice(0,8))}`:' —';
+  // Date published + submission deadline
+  const pubHtml=r.pub?dt(r.pub.slice(0,10).replace(/\//g,'-').replace(/(\d{2})-(\d{2})-(\d{4})/,'$3-$2-$1')):'—';
+  const dlHtml=r.dl?dt(r.dl.slice(0,10).replace(/\//g,'-').replace(/(\d{2})-(\d{2})-(\d{4})/,'$3-$2-$1')):'—';
+  // EU funding
+  const euHtml=r.eu&&r.eu.toLowerCase().includes('ναι')?'<span style="color:#2a9d5c;font-weight:700">Ναι</span>':'Όχι / άγνωστο';
+  // threshold
+  const thrHtml=r.thr?esc(r.thr):'—';
+  // number of winners
+  const nwHtml=r.nw||'—';
   return `<article class="case" tabindex="0" data-i="${esc(r.i)}">${sc}<div>
 <p class="auth">${esc(r.a)}</p><p class="ttl">${esc(r.t)}</p>
 <ul class="why">${r.f.map(f=>`<li class="${f[0]==='d'?'d':''}">${esc(why(f))}</li>`).join('')}</ul>
 <div class="meta"><span>Ανάθεση <b>${eur(r.v)}</b></span><span>Εκτίμηση <b>${est}</b></span><span><b>${dt(r.d)}</b></span></div>
-<div class="more"><dl><dt>Ανάδοχος</dt><dd>${esc(r.w)}</dd><dt>Διαδικασία</dt><dd>${esc(r.p)}</dd><dt>Αρ. CfT</dt><dd>${esc(r.i)}</dd></dl>
-<div class="acts"><button class="btn cp" data-i="${esc(r.i)}">Αντιγραφή αρ. CfT</button></div></div>
+<div class="more">
+<h3 style="font-size:14px;font-weight:700;margin:0 0 10px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em">Πλήρη στοιχεία σύμβασης</h3>
+<dl class="detail-dl">
+  <dt>Ανάδοχος / Ανάδοχοι</dt><dd>${winnersHtml}</dd>
+  <dt>Αριθμός αναδόχων</dt><dd>${nwHtml}</dd>
+  <dt>Αναθέτουσα αρχή</dt><dd>${esc(r.a)}</dd>
+  <dt>Είδος αρχής</dt><dd>${esc(r.ca||'—')}</dd>
+  <dt>Αντικείμενο σύμβασης</dt><dd>${esc(r.t||'—')}</dd>
+  <dt>Είδος σύμβασης</dt><dd>${esc(r.ct||'—')}</dd>
+  <dt>Κωδικός CPV</dt><dd>${cpvHtml}</dd>
+  <dt>Διαδικασία ανάθεσης</dt><dd>${esc(r.p||'—')}</dd>
+  <dt>Ανώτατο / Κατώτατο όριο</dt><dd>${thrHtml}</dd>
+  <dt>Εκτιμώμενη αξία</dt><dd>${est}</dd>
+  <dt>Αξία ανάθεσης</dt><dd><b>${eur(r.v)}</b></dd>
+  <dt>Ημ/νία ανάθεσης</dt><dd>${dt(r.d)}</dd>
+  <dt>Ημ/νία δημοσίευσης</dt><dd>${pubHtml}</dd>
+  <dt>Προθεσμία υποβολής</dt><dd>${dlHtml}</dd>
+  <dt>Χρηματοδότηση ΕΕ</dt><dd>${euHtml}</dd>
+  <dt>Αρ. CfT</dt><dd>${esc(r.i)}</dd>
+</dl>
+<div class="acts"><button class="btn cp" data-i="${esc(r.i)}">Αντιγραφή αρ. CfT</button></div>
+</div>
 </div></article>`;
 }
 function render(){

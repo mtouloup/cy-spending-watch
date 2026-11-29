@@ -93,8 +93,26 @@ def load_awards():
 
 # ── JSON data generation ──────────────────────────────────────────────────────
 
-def build_cases_json(tenders):
+def build_cases_json(tenders, awards):
     """Build cases.json from tenders_scored rows (flagged + data issues)."""
+    # Build a CFTID lookup from raw awards for fields not in the scorer output
+    def _safe_str(v):
+        s = str(v).strip() if v == v else ""
+        return "" if s in ("nan", "None", "") else s
+
+    extra = {}
+    for cftid, grp in awards.groupby("CFTID"):
+        row0 = grp.iloc[0]
+        extra[str(cftid)] = {
+            "cpv": _safe_str(row0.get("CPVCODES", "")),
+            "eu":  _safe_str(row0.get("EU funding", "")),
+            "thr": _safe_str(row0.get("Above or Below threshold", "")),
+            "pub": _safe_str(row0.get("Date Published", "")),
+            "dl":  _safe_str(row0.get("Tenders Submission Deadline", "")),
+            "nw":  _safe_str(row0.get("EOs number", "")),
+            "ca":  _safe_str(row0.get("CA_TYPE_EL", "")),
+        }
+
     cases = []
     total = 0
     for r in tenders:
@@ -115,18 +133,30 @@ def build_cases_json(tenders):
                 break
             except Exception:
                 pass
+        ex = extra.get(str(r.get("CFTID", "")), {})
+        # winners: comma-separated list from scorer, strip to dedupe
+        all_winners = [w.strip() for w in str(r.get("winners", "")).split(",") if w.strip()]
         cases.append({
-            "i": r.get("CFTID", ""),
-            "s": score if not is_err else 0,
-            "a": r.get("authority", ""),
-            "t": r.get("title", ""),
-            "f": flags,
-            "v": v,
-            "e": e,
-            "d": d_iso,
-            "w": r.get("main_winner", ""),
-            "p": r.get("procedure", ""),
-            "x": is_err,
+            "i":  r.get("CFTID", ""),
+            "s":  score if not is_err else 0,
+            "a":  r.get("authority", ""),
+            "t":  r.get("title", ""),
+            "f":  flags,
+            "v":  v,
+            "e":  e,
+            "d":  d_iso,
+            "w":  r.get("main_winner", ""),
+            "ww": all_winners,
+            "p":  r.get("procedure", ""),
+            "ct": r.get("contract_type", ""),
+            "x":  is_err,
+            "cpv": ex.get("cpv", ""),
+            "eu":  ex.get("eu", ""),
+            "thr": ex.get("thr", ""),
+            "pub": ex.get("pub", ""),
+            "dl":  ex.get("dl", ""),
+            "nw":  ex.get("nw", ""),
+            "ca":  ex.get("ca", ""),
         })
     return {"meta": {"total": total, "as_of": AS_OF}, "cases": cases}
 
@@ -325,6 +355,8 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .open .more{display:block}
 .more dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:0 0 10px}
 .more dt{color:var(--mute)}.more dd{margin:0;overflow-wrap:anywhere}
+.detail-dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 16px;margin:0 0 12px;font-size:13px}
+.detail-dl dt{color:var(--mute);white-space:nowrap}.detail-dl dd{margin:0;overflow-wrap:anywhere;font-weight:500}
 .btn{font:inherit;font-weight:600;font-size:14px;border:1px solid var(--line);
   background:var(--bg);color:var(--ink);border-radius:8px;padding:8px 12px;
   min-height:40px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
@@ -524,12 +556,47 @@ function card(r){
   const sc=r.x?'<div class="score err" aria-label="Πιθανό λάθος">!</div>':
     `<div class="score${r.s>=25?' hi':''}"><b>${r.s}</b><small>/100</small></div>`;
   const est=r.e>0?eur(r.e):'—';
+  // All winners list
+  const winnersHtml=(r.ww&&r.ww.length>1)
+    ?r.ww.map(w=>`<span style="display:block">${esc(w)}</span>`).join('')
+    :esc(r.w||'—');
+  // CPV label (first 8 chars)
+  const cpvHtml=r.cpv?`${esc(r.cpv.slice(0,8))}`:' —';
+  // Date published + submission deadline
+  const pubHtml=r.pub?dt(r.pub.slice(0,10).replace(/\//g,'-').replace(/(\d{2})-(\d{2})-(\d{4})/,'$3-$2-$1')):'—';
+  const dlHtml=r.dl?dt(r.dl.slice(0,10).replace(/\//g,'-').replace(/(\d{2})-(\d{2})-(\d{4})/,'$3-$2-$1')):'—';
+  // EU funding
+  const euHtml=r.eu&&r.eu.toLowerCase().includes('ναι')?'<span style="color:#2a9d5c;font-weight:700">Ναι</span>':'Όχι / άγνωστο';
+  // threshold
+  const thrHtml=r.thr?esc(r.thr):'—';
+  // number of winners
+  const nwHtml=r.nw||'—';
   return `<article class="case" tabindex="0" data-i="${esc(r.i)}">${sc}<div>
 <p class="auth">${esc(r.a)}</p><p class="ttl">${esc(r.t)}</p>
 <ul class="why">${r.f.map(f=>`<li class="${f[0]==='d'?'d':''}">${esc(why(f))}</li>`).join('')}</ul>
 <div class="meta"><span>Ανάθεση <b>${eur(r.v)}</b></span><span>Εκτίμηση <b>${est}</b></span><span><b>${dt(r.d)}</b></span></div>
-<div class="more"><dl><dt>Ανάδοχος</dt><dd>${esc(r.w)}</dd><dt>Διαδικασία</dt><dd>${esc(r.p)}</dd><dt>Αρ. CfT</dt><dd>${esc(r.i)}</dd></dl>
-<div class="acts"><button class="btn cp" data-i="${esc(r.i)}">Αντιγραφή αρ. CfT</button></div></div>
+<div class="more">
+<h3 style="font-size:14px;font-weight:700;margin:0 0 10px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em">Πλήρη στοιχεία σύμβασης</h3>
+<dl class="detail-dl">
+  <dt>Ανάδοχος / Ανάδοχοι</dt><dd>${winnersHtml}</dd>
+  <dt>Αριθμός αναδόχων</dt><dd>${nwHtml}</dd>
+  <dt>Αναθέτουσα αρχή</dt><dd>${esc(r.a)}</dd>
+  <dt>Είδος αρχής</dt><dd>${esc(r.ca||'—')}</dd>
+  <dt>Αντικείμενο σύμβασης</dt><dd>${esc(r.t||'—')}</dd>
+  <dt>Είδος σύμβασης</dt><dd>${esc(r.ct||'—')}</dd>
+  <dt>Κωδικός CPV</dt><dd>${cpvHtml}</dd>
+  <dt>Διαδικασία ανάθεσης</dt><dd>${esc(r.p||'—')}</dd>
+  <dt>Ανώτατο / Κατώτατο όριο</dt><dd>${thrHtml}</dd>
+  <dt>Εκτιμώμενη αξία</dt><dd>${est}</dd>
+  <dt>Αξία ανάθεσης</dt><dd><b>${eur(r.v)}</b></dd>
+  <dt>Ημ/νία ανάθεσης</dt><dd>${dt(r.d)}</dd>
+  <dt>Ημ/νία δημοσίευσης</dt><dd>${pubHtml}</dd>
+  <dt>Προθεσμία υποβολής</dt><dd>${dlHtml}</dd>
+  <dt>Χρηματοδότηση ΕΕ</dt><dd>${euHtml}</dd>
+  <dt>Αρ. CfT</dt><dd>${esc(r.i)}</dd>
+</dl>
+<div class="acts"><button class="btn cp" data-i="${esc(r.i)}">Αντιγραφή αρ. CfT</button></div>
+</div>
 </div></article>`;
 }
 function render(){
@@ -681,8 +748,12 @@ fetch(`../data/muni/${SLUG}.json`).then(r=>r.json()).then(d=>{
     document.getElementById('cases').innerHTML=d.cases.map(r=>{
       const sc=r.x?'<div class="score err">!</div>':`<div class="score${r.s>=25?' hi':''}"><b>${r.s}</b><small>/100</small></div>`;
       const est=r.e>0?eur(r.e):'—';
-      return `<article class="case" tabindex="0"><div>${sc}</div><div><p class="auth">${esc(r.a)}</p><p class="ttl">${esc(r.t)}</p><ul class="why">${r.f.map(f=>`<li class="${f[0]==='d'?'d':''}">${esc(why(f))}</li>`).join('')}</ul><div class="meta"><span>Ανάθεση <b>${eur(r.v)}</b></span><span>Εκτίμηση <b>${est}</b></span><span><b>${dt(r.d)}</b></span></div></div></article>`;
+      const winnersHtml=(r.ww&&r.ww.length>1)?r.ww.map(w=>`<span style="display:block">${esc(w)}</span>`).join(''):esc(r.w||'—');
+      return `<article class="case" tabindex="0"><div>${sc}</div><div><p class="auth">${esc(r.a)}</p><p class="ttl">${esc(r.t)}</p><ul class="why">${r.f.map(f=>`<li class="${f[0]==='d'?'d':''}">${esc(why(f))}</li>`).join('')}</ul><div class="meta"><span>Ανάθεση <b>${eur(r.v)}</b></span><span>Εκτίμηση <b>${est}</b></span><span><b>${dt(r.d)}</b></span></div>
+<div class="more"><h3 style="font-size:13px;font-weight:700;margin:0 0 8px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em">Πλήρη στοιχεία</h3><dl class="detail-dl"><dt>Ανάδοχος</dt><dd>${winnersHtml}</dd><dt>Διαδικασία</dt><dd>${esc(r.p||'—')}</dd><dt>Είδος σύμβασης</dt><dd>${esc(r.ct||'—')}</dd><dt>Κωδικός CPV</dt><dd>${esc(r.cpv||'—')}</dd><dt>Χρηματοδότηση ΕΕ</dt><dd>${r.eu&&r.eu.toLowerCase().includes('ναι')?'<span style="color:#2a9d5c;font-weight:700">Ναι</span>':'Όχι / άγνωστο'}</dd><dt>Αρ. CfT</dt><dd>${esc(r.i||'—')}</dd></dl></div>
+</div></article>`;
     }).join('');
+    document.getElementById('cases').addEventListener('click',e=>{const c=e.target.closest('.case');if(c)c.classList.toggle('open')});
   } else {
     document.getElementById('cases').innerHTML='<p style="color:var(--mute)">Δεν βρέθηκαν σήματα ελέγχου για αυτόν τον δήμο.</p>';
   }
@@ -1086,8 +1157,11 @@ fetch(`../data/supplier/${SLUG}.json`).then(r=>r.json()).then(d=>{
     document.getElementById('sup-cases').innerHTML=d.cases.map(r=>{
       const sc=`<div class="score${r.s>=25?' hi':''}"><b>${r.s}</b><small>/100</small></div>`;
       const est=r.e>0?eur(r.e):'—';
-      return `<article class="case" tabindex="0"><div>${sc}</div><div><p class="auth">${esc(r.a)}</p><p class="ttl">${esc(r.t)}</p><ul class="why">${r.f.map(f=>`<li>${esc(why(f))}</li>`).join('')}</ul><div class="meta"><span>Ανάθεση <b>${eur(r.v)}</b></span><span>Εκτίμηση <b>${est}</b></span><span><b>${dt(r.d)}</b></span></div></div></article>`;
+      return `<article class="case" tabindex="0"><div>${sc}</div><div><p class="auth">${esc(r.a)}</p><p class="ttl">${esc(r.t)}</p><ul class="why">${r.f.map(f=>`<li>${esc(why(f))}</li>`).join('')}</ul><div class="meta"><span>Ανάθεση <b>${eur(r.v)}</b></span><span>Εκτίμηση <b>${est}</b></span><span><b>${dt(r.d)}</b></span></div>
+<div class="more"><h3 style="font-size:13px;font-weight:700;margin:0 0 8px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em">Πλήρη στοιχεία</h3><dl class="detail-dl"><dt>Αναθέτουσα αρχή</dt><dd>${esc(r.a||'—')}</dd><dt>Διαδικασία</dt><dd>${esc(r.p||'—')}</dd><dt>Είδος σύμβασης</dt><dd>${esc(r.ct||'—')}</dd><dt>Κωδικός CPV</dt><dd>${esc(r.cpv||'—')}</dd><dt>Χρηματοδότηση ΕΕ</dt><dd>${r.eu&&r.eu.toLowerCase().includes('ναι')?'<span style="color:#2a9d5c;font-weight:700">Ναι</span>':'Όχι / άγνωστο'}</dd><dt>Αρ. CfT</dt><dd>${esc(r.i||'—')}</dd></dl></div>
+</div></article>`;
     }).join('');
+    document.getElementById('sup-cases').addEventListener('click',e=>{const c=e.target.closest('.case');if(c)c.classList.toggle('open')});
   } else {
     document.getElementById('sup-cases').innerHTML='<p style="color:var(--mute)">Δεν βρέθηκαν σήματα ελέγχου γι\' αυτόν τον ανάδοχο.</p>';
   }
@@ -1759,7 +1833,7 @@ def main():
     (DOCS / ".nojekyll").write_text("", encoding="utf-8")
 
     print("Building cases.json…")
-    cases_data = build_cases_json(tenders)
+    cases_data = build_cases_json(tenders, awards)
     (DOCS / "data" / "cases.json").write_text(
         json.dumps(cases_data, ensure_ascii=False, separators=(",", ":")),
         encoding="utf-8")

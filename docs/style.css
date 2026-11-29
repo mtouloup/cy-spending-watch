@@ -83,6 +83,8 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .open .more{display:block}
 .more dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:0 0 10px}
 .more dt{color:var(--mute)}.more dd{margin:0;overflow-wrap:anywhere}
+.detail-dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 16px;margin:0 0 12px;font-size:13px}
+.detail-dl dt{color:var(--mute);white-space:nowrap}.detail-dl dd{margin:0;overflow-wrap:anywhere;font-weight:500}
 .btn{font:inherit;font-weight:600;font-size:14px;border:1px solid var(--line);
   background:var(--bg);color:var(--ink);border-radius:8px;padding:8px 12px;
   min-height:40px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
