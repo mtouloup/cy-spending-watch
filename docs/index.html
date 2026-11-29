@@ -6,6 +6,54 @@
 <title>Σήματα ελέγχου δημοσίων συμβάσεων Κύπρου · Δημόσιες Συμβάσεις Κύπρου</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;500;600;800&display=swap">
 <link rel="stylesheet" href="style.css">
+
+</head>
+<body>
+<nav class="nav"><a href="/cy-spending-watch/" class="nav-brand">Πού πάει το δημόσιο χρήμα;</a><div class="nav-links"><a href="/cy-spending-watch/" class="nav-link active">Σήματα ελέγχου</a><a href="/cy-spending-watch/municipality/" class="nav-link">Δήμοι</a><a href="/cy-spending-watch/overview.html" class="nav-link">Τα χρήματά μας</a><a href="/cy-spending-watch/data-issues.html" class="nav-link">Λάθη δεδομένων</a><a href="/cy-spending-watch/method.html" class="nav-link">Μεθοδολογία</a></div></nav>
+<main>
+<div class="wrap">
+
+<div class="page-header" style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 32px;align-items:end">
+<div>
+<h1 class="page-title">Σήματα ελέγχου δημοσίων συμβάσεων</h1>
+<p class="page-sub">Αναθέσεις της Κυπριακής Δημοκρατίας 2009–σήμερα, βαθμολογημένες ως προς το τι αξίζει να ελεγχθεί πρώτα.</p>
+</div>
+<div class="kpis" id="kpis"><p style="color:var(--mute);font-size:14px">Φόρτωση…</p></div>
+</div>
+
+<div class="tabs" role="group" aria-label="Προβολή">
+<button class="tab" id="tab-sig" aria-pressed="true">Σήματα ελέγχου</button>
+<button class="tab" id="tab-err" aria-pressed="false">Πιθανά λάθη δεδομένων</button>
+</div>
+
+<div class="sig" id="sig"></div>
+
+<div class="tools">
+<input type="search" id="q" placeholder="Αναζήτηση φορέα, αναδόχου ή τίτλου" aria-label="Αναζήτηση">
+<select id="sort" aria-label="Ταξινόμηση">
+<option value="s">Κατά βαθμολογία</option>
+<option value="v">Κατά ποσό ανάθεσης</option>
+<option value="d">Πιο πρόσφατες</option>
+</select>
+<span class="count" id="count"></span>
+</div>
+
+<div class="list" id="list"><p class="empty">Φόρτωση…</p></div>
+<div class="load"><button class="btn" id="moreBtn" hidden>Περισσότερες υποθέσεις</button></div>
+
+<p class="note">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.
+Πηγή: <a href="https://data.gov.cy/el/dataset/780">data.gov.cy</a>, Γενικό Λογιστήριο, CC BY 4.0.
+Τα δεδομένα δεν περιέχουν αριθμό προσφορών.
+<a href="method.html">Μεθοδολογία →</a></p>
+
+</div>
+</main>
+<footer class="footer">
+<p>Δεδομένα: <a href="https://data.gov.cy/el/dataset/780">data.gov.cy</a>, Γενικό Λογιστήριο, άδεια CC BY 4.0.
+Τελευταία ενημέρωση: 29/11/2026. <a href="/cy-spending-watch/method.html">Μεθοδολογία</a> ·
+<a href="https://github.com/mtouloup/cy-spending-watch/issues">Αναφορά προβλήματος</a>.</p>
+<p class="disclaimer">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.</p>
+</footer>
 <script>
 {
 const SIG={
@@ -94,52 +142,5 @@ fetch('data/cases.json').then(r=>r.json()).then(d=>{
 }).catch(()=>{$('list').innerHTML='<p class="empty">Τα δεδομένα δεν φορτώθηκαν.</p>'});
 }
 </script>
-</head>
-<body>
-<nav class="nav"><a href="/cy-spending-watch/" class="nav-brand">Πού πάει το δημόσιο χρήμα;</a><div class="nav-links"><a href="/cy-spending-watch/" class="nav-link active">Σήματα ελέγχου</a><a href="/cy-spending-watch/municipality/" class="nav-link">Δήμοι</a><a href="/cy-spending-watch/overview.html" class="nav-link">Τα χρήματά μας</a><a href="/cy-spending-watch/data-issues.html" class="nav-link">Λάθη δεδομένων</a><a href="/cy-spending-watch/method.html" class="nav-link">Μεθοδολογία</a></div></nav>
-<main>
-<div class="wrap">
-
-<div class="page-header" style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 32px;align-items:end">
-<div>
-<h1 class="page-title">Σήματα ελέγχου δημοσίων συμβάσεων</h1>
-<p class="page-sub">Αναθέσεις της Κυπριακής Δημοκρατίας 2009–σήμερα, βαθμολογημένες ως προς το τι αξίζει να ελεγχθεί πρώτα.</p>
-</div>
-<div class="kpis" id="kpis"><p style="color:var(--mute);font-size:14px">Φόρτωση…</p></div>
-</div>
-
-<div class="tabs" role="group" aria-label="Προβολή">
-<button class="tab" id="tab-sig" aria-pressed="true">Σήματα ελέγχου</button>
-<button class="tab" id="tab-err" aria-pressed="false">Πιθανά λάθη δεδομένων</button>
-</div>
-
-<div class="sig" id="sig"></div>
-
-<div class="tools">
-<input type="search" id="q" placeholder="Αναζήτηση φορέα, αναδόχου ή τίτλου" aria-label="Αναζήτηση">
-<select id="sort" aria-label="Ταξινόμηση">
-<option value="s">Κατά βαθμολογία</option>
-<option value="v">Κατά ποσό ανάθεσης</option>
-<option value="d">Πιο πρόσφατες</option>
-</select>
-<span class="count" id="count"></span>
-</div>
-
-<div class="list" id="list"><p class="empty">Φόρτωση…</p></div>
-<div class="load"><button class="btn" id="moreBtn" hidden>Περισσότερες υποθέσεις</button></div>
-
-<p class="note">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.
-Πηγή: <a href="https://data.gov.cy/el/dataset/780">data.gov.cy</a>, Γενικό Λογιστήριο, CC BY 4.0.
-Τα δεδομένα δεν περιέχουν αριθμό προσφορών.
-<a href="method.html">Μεθοδολογία →</a></p>
-
-</div>
-</main>
-<footer class="footer">
-<p>Δεδομένα: <a href="https://data.gov.cy/el/dataset/780">data.gov.cy</a>, Γενικό Λογιστήριο, άδεια CC BY 4.0.
-Τελευταία ενημέρωση: 29/11/2026. <a href="/cy-spending-watch/method.html">Μεθοδολογία</a> ·
-<a href="https://github.com/mtouloup/cy-spending-watch/issues">Αναφορά προβλήματος</a>.</p>
-<p class="disclaimer">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.</p>
-</footer>
 </body>
 </html>

@@ -8,7 +8,37 @@
 <link rel="stylesheet" href="../style.css">
 <script>
 const SLUG="dimos-deryneias";
-</script><script>
+</script>
+</head>
+<body>
+<nav class="nav"><a href="/cy-spending-watch/" class="nav-brand">Πού πάει το δημόσιο χρήμα;</a><div class="nav-links"><a href="/cy-spending-watch/" class="nav-link">Σήματα ελέγχου</a><a href="/cy-spending-watch/municipality/" class="nav-link active">Δήμοι</a><a href="/cy-spending-watch/overview.html" class="nav-link">Τα χρήματά μας</a><a href="/cy-spending-watch/data-issues.html" class="nav-link">Λάθη δεδομένων</a><a href="/cy-spending-watch/method.html" class="nav-link">Μεθοδολογία</a></div></nav>
+<main>
+<div class="wrap">
+
+<div class="page-header">
+<h1 class="page-title" id="muni-name">Φόρτωση…</h1>
+<div class="kpis" id="kpis"></div>
+</div>
+
+<h2 class="section">Κορυφαίοι ανάδοχοι</h2>
+<div id="top10"><p style="color:var(--mute)">Φόρτωση…</p></div>
+
+<h2 class="section">Επαναλαμβανόμενοι ανάδοχοι (3+ αναθέσεις)</h2>
+<div id="repeat"><p style="color:var(--mute)">Φόρτωση…</p></div>
+
+<h2 class="section">Σήματα ελέγχου</h2>
+<div class="list" id="cases"><p style="color:var(--mute)">Φόρτωση…</p></div>
+<p class="note">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.</p>
+
+</div>
+</main>
+<footer class="footer">
+<p>Δεδομένα: <a href="https://data.gov.cy/el/dataset/780">data.gov.cy</a>, Γενικό Λογιστήριο, άδεια CC BY 4.0.
+Τελευταία ενημέρωση: 29/11/2026. <a href="/cy-spending-watch/method.html">Μεθοδολογία</a> ·
+<a href="https://github.com/mtouloup/cy-spending-watch/issues">Αναφορά προβλήματος</a>.</p>
+<p class="disclaimer">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.</p>
+</footer>
+<script>
 {
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const eur=n=>{if(!n||n===0)return'—';return'€'+Math.round(n).toLocaleString('el-GR')};
@@ -57,34 +87,5 @@ fetch(`../data/muni/${SLUG}.json`).then(r=>r.json()).then(d=>{
 }).catch(()=>{ document.getElementById('muni-name').textContent='Σφάλμα φόρτωσης'; });
 }
 </script>
-</head>
-<body>
-<nav class="nav"><a href="/cy-spending-watch/" class="nav-brand">Πού πάει το δημόσιο χρήμα;</a><div class="nav-links"><a href="/cy-spending-watch/" class="nav-link">Σήματα ελέγχου</a><a href="/cy-spending-watch/municipality/" class="nav-link active">Δήμοι</a><a href="/cy-spending-watch/overview.html" class="nav-link">Τα χρήματά μας</a><a href="/cy-spending-watch/data-issues.html" class="nav-link">Λάθη δεδομένων</a><a href="/cy-spending-watch/method.html" class="nav-link">Μεθοδολογία</a></div></nav>
-<main>
-<div class="wrap">
-
-<div class="page-header">
-<h1 class="page-title" id="muni-name">Φόρτωση…</h1>
-<div class="kpis" id="kpis"></div>
-</div>
-
-<h2 class="section">Κορυφαίοι ανάδοχοι</h2>
-<div id="top10"><p style="color:var(--mute)">Φόρτωση…</p></div>
-
-<h2 class="section">Επαναλαμβανόμενοι ανάδοχοι (3+ αναθέσεις)</h2>
-<div id="repeat"><p style="color:var(--mute)">Φόρτωση…</p></div>
-
-<h2 class="section">Σήματα ελέγχου</h2>
-<div class="list" id="cases"><p style="color:var(--mute)">Φόρτωση…</p></div>
-<p class="note">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.</p>
-
-</div>
-</main>
-<footer class="footer">
-<p>Δεδομένα: <a href="https://data.gov.cy/el/dataset/780">data.gov.cy</a>, Γενικό Λογιστήριο, άδεια CC BY 4.0.
-Τελευταία ενημέρωση: 29/11/2026. <a href="/cy-spending-watch/method.html">Μεθοδολογία</a> ·
-<a href="https://github.com/mtouloup/cy-spending-watch/issues">Αναφορά προβλήματος</a>.</p>
-<p class="disclaimer">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.</p>
-</footer>
 </body>
 </html>

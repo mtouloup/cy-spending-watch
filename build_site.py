@@ -408,7 +408,7 @@ def nav_html(active="feed"):
             f'</nav>')
 
 
-def page_shell(title, body, active_nav="feed", *, extra_head="", root_rel=""):
+def page_shell(title, body, active_nav="feed", *, extra_head="", extra_foot="", root_rel=""):
     css_path = f"{root_rel}style.css"
     return f"""<!DOCTYPE html>
 <html lang="el">
@@ -433,6 +433,7 @@ def page_shell(title, body, active_nav="feed", *, extra_head="", root_rel=""):
 <a href="https://github.com/mtouloup/cy-spending-watch/issues">Αναφορά προβλήματος</a>.</p>
 <p class="disclaimer">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.</p>
 </footer>
+{extra_foot}
 </body>
 </html>"""
 
@@ -566,7 +567,7 @@ def build_index_html():
     return page_shell(
         "Σήματα ελέγχου δημοσίων συμβάσεων Κύπρου",
         body, "feed",
-        extra_head=f"<script>{CASE_JS}</script>",
+        extra_foot=f"<script>{CASE_JS}</script>",
     )
 
 
@@ -676,7 +677,8 @@ fetch(`../data/muni/${SLUG}.json`).then(r=>r.json()).then(d=>{
 """
     return page_shell(
         "Δήμος", body, "municipalities",
-        extra_head=extra_head + f"<script>{muni_js}</script>",
+        extra_head=extra_head,
+        extra_foot=f"<script>{muni_js}</script>",
         root_rel="../",
     )
 
