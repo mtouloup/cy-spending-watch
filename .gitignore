@@ -6,6 +6,9 @@ __pycache__/
 venv/
 .env
 
+# TED XML cache (large; ted_awards.csv is committed instead)
+data/ted_raw/
+
 # Editor / OS
 .DS_Store
 Thumbs.db

@@ -161,7 +161,7 @@ def build_overview_json(awards):
 
 def build_municipality_data(awards, tenders_map):
     """Build per-municipality JSON data files. Returns list of summary dicts."""
-    munis_raw = awards[awards["ORGANIZATIONNAME"].str.contains("Δήμος", na=False)]
+    munis_raw = awards[awards["ORGANIZATIONNAME"].str.contains("Δήμος|ΔΗΜΟΣ", na=False)]
     # exclude suspected data errors (ratio > 20)
     munis_raw = munis_raw[munis_raw["AWARDEDCONTRVALUE"] < 50_000_000]
 

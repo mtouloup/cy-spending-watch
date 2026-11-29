@@ -20,8 +20,20 @@ jobs:
       - run: pip install pandas numpy
       - name: Fetch awards from data.gov.cy
         run: python fetch_awards.py
+      - name: Fetch TED (EU above-threshold) awards
+        run: python fetch_ted.py
+      - name: Combine GL + TED awards for scoring
+        run: |
+          python -c "
+          import pandas as pd
+          gl  = pd.read_csv('data/all_awards.csv',  encoding='utf-8-sig', low_memory=False)
+          ted = pd.read_csv('data/ted_awards.csv',  encoding='utf-8-sig', low_memory=False)
+          combined = pd.concat([gl, ted], ignore_index=True)
+          combined.to_csv('data/all_awards_combined.csv', index=False, encoding='utf-8-sig')
+          print(f'Combined: {len(gl)} GL + {len(ted)} TED = {len(combined)} rows')
+          "
       - name: Score awards
-        run: python score_cy_procurement.py data/all_awards.csv data
+        run: python score_cy_procurement.py data/all_awards_combined.csv data
       - name: Build static site
         run: python build_site.py
       - name: Commit new data and site
