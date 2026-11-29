@@ -248,6 +248,10 @@ def main():
 
         try:
             row = parse_xml(xml, pub, pub_date)
+            # Skip EU-wide framework contracts where Cyprus is a beneficiary but
+            # not the actual contracting authority (buyer name not in XML)
+            if not row["ORGANIZATIONNAME"]:
+                continue
             new_rows.append(row)
         except Exception as e:
             print(f"  parse error {pub}: {e}")
