@@ -167,7 +167,7 @@ def build_municipality_data(awards, tenders_map):
 
     summaries = []
     for auth, grp in munis_raw.groupby("ORGANIZATIONNAME"):
-        if len(grp) < 3:
+        if len(grp) < 1:
             continue
         total = float(grp["AWARDEDCONTRVALUE"].sum())
         n_tenders = grp["CFTID"].nunique()
@@ -601,7 +601,7 @@ def build_municipality_index_html(summaries):
 Ο Δήμος Πάφου εμφανίζει π.χ. μόνο ~€181k για το 2026, ενώ η πραγματική δαπάνη είναι πολύ μεγαλύτερη.
 Δήμοι που συγχωνεύθηκαν το 2024 εμφανίζονται με το ιστορικό τους όνομα.</p>
 """
-    return page_shell("Δήμοι", body, "municipalities")
+    return page_shell("Δήμοι", body, "municipalities", root_rel="../")
 
 
 def build_municipality_page_html(slug):
