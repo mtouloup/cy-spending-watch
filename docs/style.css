@@ -160,7 +160,7 @@ h2.section:first-of-type{border-top:none;padding-top:0;margin-top:0}
   .score b{font-size:22px}
   /* nav: scrollable instead of hidden */
   .nav{padding:0 10px}
-  .nav-links{overflow-x:auto;-webkit-overflow-scrolling:touch;flex-wrap:nowrap;scrollbar-width:none}
+  .nav-links{display:flex;flex:1;overflow-x:auto;-webkit-overflow-scrolling:touch;flex-wrap:nowrap;scrollbar-width:none}
   .nav-links::-webkit-scrollbar{display:none}
   .nav-link{padding:12px 8px;font-size:13px}
   /* tables scroll horizontally */
