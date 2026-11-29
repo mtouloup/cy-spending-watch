@@ -328,6 +328,10 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .btn{font:inherit;font-weight:600;font-size:14px;border:1px solid var(--line);
   background:var(--bg);color:var(--ink);border-radius:8px;padding:8px 12px;
   min-height:40px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+.more-btn{font:inherit;font-weight:600;font-size:15px;border:1px solid var(--line);
+  background:transparent;color:var(--ink);border-radius:10px;padding:12px 24px;
+  min-height:44px;cursor:pointer;display:block;margin:20px auto 0;min-width:180px}
+.more-btn:hover{background:var(--cu2)}
 .acts{display:flex;gap:8px;flex-wrap:wrap}
 .load{display:flex;justify-content:center;margin-top:20px}
 .empty{color:var(--mute);padding:40px 0;text-align:center}
@@ -371,20 +375,40 @@ h2.section:first-of-type{border-top:none;padding-top:0;margin-top:0}
 .year-row .yr{font-weight:600;font-size:15px}
 .year-row .bar{height:14px;background:var(--cu);border-radius:4px;min-width:2px}
 .year-row .amt{text-align:right;font-variant-numeric:tabular-nums;font-size:15px;font-weight:600}
+/* hero two-column layout (title left, kpis right) */
+.hero-cols{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 32px;align-items:end}
 /* responsive */
 @media(max-width:700px){
   .kpis{gap:20px}.kpi b{font-size:24px}.count{margin-left:0;width:100%}
   .nav-brand{font-size:13px;padding-right:12px;margin-right:4px}
 }
 @media(max-width:600px){
-  .kpis{gap:16px;flex-wrap:nowrap}.kpi b{font-size:21px}.kpi span{font-size:13px}
+  /* hero stacks vertically so subtitle never word-wraps */
+  .hero-cols{grid-template-columns:1fr;gap:12px;align-items:start}
+  /* kpis become 2×2 grid */
+  .kpis{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:4px}
+  .kpi b{font-size:22px}.kpi span{font-size:12px}
   .tabs{margin:16px 0 8px;gap:6px}.tab{padding:8px 12px;font-size:15px}
   .sig{gap:0;margin-bottom:10px}.sbar{min-height:38px;padding:5px 8px;gap:3px 10px}
   .sbar .lab{font-size:14px}.sbar .tr{height:4px}
+  /* year bars narrower amount column */
+  .year-row{grid-template-columns:48px minmax(0,1fr) 100px;gap:0 10px}
+  .year-row .amt{font-size:13px}
+  /* table cells compact */
+  table.data th,table.data td{padding:8px 8px}
 }
 @media(max-width:420px){
   .case{grid-template-columns:52px minmax(0,1fr);padding:14px;gap:12px}.score{height:52px}
-  .score b{font-size:22px}.nav-links{display:none}
+  .score b{font-size:22px}
+  /* nav: scrollable instead of hidden */
+  .nav{padding:0 10px}
+  .nav-links{display:flex;flex:1;overflow-x:auto;-webkit-overflow-scrolling:touch;flex-wrap:nowrap;scrollbar-width:none}
+  .nav-links::-webkit-scrollbar{display:none}
+  .nav-link{padding:12px 8px;font-size:13px}
+  /* tables scroll horizontally */
+  table.data{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  /* more-btn full width */
+  .more-btn{width:100%}
 }
 """
 
@@ -396,6 +420,7 @@ def nav_html(active="feed"):
         ("feed", "/cy-spending-watch/", "Σήματα ελέγχου"),
         ("municipalities", "/cy-spending-watch/municipality/", "Δήμοι"),
         ("suppliers", "/cy-spending-watch/supplier/", "Ανάδοχοι"),
+        ("loyalty", "/cy-spending-watch/loyalty.html", "Μακροχρόνιες Σχέσεις"),
         ("overview", "/cy-spending-watch/overview.html", "Τα χρήματά μας"),
         ("data-issues", "/cy-spending-watch/data-issues.html", "Λάθη δεδομένων"),
         ("method", "/cy-spending-watch/method.html", "Μεθοδολογία"),
@@ -533,7 +558,7 @@ fetch('data/cases.json').then(r=>r.json()).then(d=>{
 
 def build_index_html():
     body = """
-<div class="page-header" style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 32px;align-items:end">
+<div class="page-header hero-cols">
 <div>
 <h1 class="page-title">Σήματα ελέγχου δημοσίων συμβάσεων</h1>
 <p class="page-sub">Αναθέσεις της Κυπριακής Δημοκρατίας 2009–σήμερα, βαθμολογημένες ως προς το τι αξίζει να ελεγχθεί πρώτα.</p>
@@ -805,7 +830,8 @@ def build_supplier_index_html():
 <button id="smoreBtn" class="more-btn" hidden>Περισσότερα</button>
 """
     return page_shell("Ανάδοχοι", body, "suppliers",
-                      extra_foot=f"<script>{SUPPLIER_INDEX_JS}</script>")
+                      extra_foot=f"<script>{SUPPLIER_INDEX_JS}</script>",
+                      root_rel="../")
 
 
 SUPPLIER_PAGE_JS = r"""
@@ -929,6 +955,222 @@ def build_overview_html(overview):
     return page_shell("Τα χρήματά μας", body, "overview")
 
 
+def build_loyalty_pairs_data(awards):
+    """Find authority×supplier pairs that have worked together across many years.
+
+    Returns list of dicts sorted by n_years desc, then total desc.
+    Only pairs with ≥5 distinct years, ≥3 contracts, ≥€50k total.
+    """
+    import numpy as np
+
+    # clean: drop data errors, normalise supplier name
+    clean = awards[awards["AWARDEDCONTRVALUE"] < 50_000_000].copy()
+    clean = clean.dropna(subset=["year", "ORGANIZATIONNAME", "EONAME"])
+    clean = clean[clean["EONAME"].str.strip() != ""]
+
+    pairs = (
+        clean.groupby(["ORGANIZATIONNAME", "EONAME"])
+        .agg(
+            n_contracts=("CFTID", "nunique"),
+            total=("AWARDEDCONTRVALUE", "sum"),
+            year_first=("year", "min"),
+            year_last=("year", "max"),
+            n_years=("year", "nunique"),
+            years_list=("year", lambda s: sorted(int(x) for x in s.unique() if not np.isnan(x))),
+        )
+        .reset_index()
+    )
+
+    pairs = pairs[
+        (pairs["n_years"] >= 5) &
+        (pairs["n_contracts"] >= 3) &
+        (pairs["total"] >= 50_000)
+    ].copy()
+
+    # compute consecutive streak
+    def max_streak(yl):
+        if len(yl) < 2:
+            return len(yl)
+        best = cur = 1
+        for i in range(1, len(yl)):
+            if yl[i] == yl[i - 1] + 1:
+                cur += 1
+                best = max(best, cur)
+            else:
+                cur = 1
+        return best
+
+    pairs["streak"] = pairs["years_list"].apply(max_streak)
+
+    # share of authority's clean total spend
+    auth_totals = clean.groupby("ORGANIZATIONNAME")["AWARDEDCONTRVALUE"].sum()
+    pairs["auth_total"] = pairs["ORGANIZATIONNAME"].map(auth_totals)
+    pairs["share"] = (pairs["total"] / pairs["auth_total"]).clip(0, 1)
+
+    pairs = pairs.sort_values(["n_years", "total"], ascending=[False, False])
+
+    result = []
+    for _, r in pairs.iterrows():
+        result.append({
+            "auth": r["ORGANIZATIONNAME"],
+            "sup": r["EONAME"],
+            "n_years": int(r["n_years"]),
+            "n_contracts": int(r["n_contracts"]),
+            "total": round(float(r["total"]), 2),
+            "year_first": int(r["year_first"]),
+            "year_last": int(r["year_last"]),
+            "streak": int(r["streak"]),
+            "share": round(float(r["share"]), 4),
+            "years": r["years_list"],
+        })
+
+    (DOCS / "data").mkdir(parents=True, exist_ok=True)
+    (DOCS / "data" / "loyalty_pairs.json").write_text(
+        json.dumps(result, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
+    return result
+
+
+LOYALTY_JS = r"""
+{
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur=n=>'€'+Math.round(n).toLocaleString('el-GR');
+const pct=n=>Math.round(n*100)+'%';
+
+let ALL=[], shown=50;
+const $=id=>document.getElementById(id);
+
+function yearDots(years, first, last){
+  /* render a mini timeline of active years */
+  const range=[];
+  for(let y=Math.max(2010,first);y<=last;y++) range.push(y);
+  if(!range.length) return '';
+  return '<span class="ydots">'+range.map(y=>{
+    const active=years.includes(y);
+    return `<span class="yd${active?' on':''}" title="${y}"></span>`;
+  }).join('')+'</span>';
+}
+
+function card(r){
+  const shareClass=r.share>=0.5?'hi':r.share>=0.25?'mid':'';
+  return `<tr>
+    <td>${esc(r.auth)}</td>
+    <td>${esc(r.sup)}</td>
+    <td class="num">${r.n_years}</td>
+    <td class="num">${r.streak}</td>
+    <td class="num">${r.n_contracts}</td>
+    <td class="num">${eur(r.total)}</td>
+    <td class="num pct-cell ${shareClass}">${pct(r.share)}</td>
+    <td>${yearDots(r.years,r.year_first,r.year_last)}</td>
+  </tr>`;
+}
+
+function rows(){
+  const q=$('lq').value.trim().toLowerCase();
+  const minYears=parseInt($('lminy').value)||0;
+  const sort=$('lsort').value;
+  let r=ALL;
+  if(q) r=r.filter(x=>(x.auth+' '+x.sup).toLowerCase().includes(q));
+  if(minYears>0) r=r.filter(x=>x.n_years>=minYears);
+  r=[...r].sort((a,b)=>{
+    if(sort==='total') return b.total-a.total;
+    if(sort==='share') return b.share-a.share;
+    if(sort==='streak') return b.streak-a.streak;
+    return b.n_years-a.n_years||b.total-a.total; /* default: years */
+  });
+  return r;
+}
+function render(){
+  const r=rows();
+  $('lcount').textContent=r.length.toLocaleString('el-GR')+' ζεύγη';
+  $('ltbody').innerHTML=r.length?r.slice(0,shown).map(card).join(''):'<tr><td colspan="8" style="text-align:center;color:var(--mute);padding:40px 0">Κανένα αποτέλεσμα.</td></tr>';
+  $('lmoreBtn').hidden=r.length<=shown;
+}
+
+$('lq').addEventListener('input',()=>{shown=50;render()});
+$('lminy').addEventListener('change',()=>{shown=50;render()});
+$('lsort').addEventListener('change',()=>{shown=50;render()});
+$('lmoreBtn').addEventListener('click',()=>{shown+=50;render()});
+
+fetch('data/loyalty_pairs.json').then(r=>r.json()).then(d=>{
+  ALL=d;render();
+  $('lkpi1').textContent=d.length.toLocaleString('el-GR');
+  const max10=d.filter(x=>x.n_years>=10).length;
+  $('lkpi2').textContent=max10.toLocaleString('el-GR');
+  const longStreak=d.filter(x=>x.streak>=8).length;
+  $('lkpi3').textContent=longStreak.toLocaleString('el-GR');
+}).catch(()=>{$('ltbody').innerHTML='<tr><td colspan="8">Τα δεδομένα δεν φορτώθηκαν.</td></tr>'});
+}
+"""
+
+
+def build_loyalty_html():
+    body = """
+<div class="page-header">
+<h1 class="page-title">Μακροχρόνιες Σχέσεις Φορέων–Αναδόχων</h1>
+<p class="page-sub">Ζεύγη φορέα–αναδόχου που συνεργάστηκαν για 5 ή περισσότερα χρόνια, 2009–σήμερα.</p>
+</div>
+
+<div class="kpis" style="margin-bottom:24px">
+<div class="kpi"><b id="lkpi1">…</b><span>ζεύγη φορέα–αναδόχου ≥5 έτη</span></div>
+<div class="kpi hot"><b id="lkpi2">…</b><span>συνεργάζονται ≥10 χρόνια</span></div>
+<div class="kpi"><b id="lkpi3">…</b><span>με ≥8 συνεχόμενα έτη</span></div>
+</div>
+
+<div class="tools" style="margin-bottom:12px">
+<input type="search" id="lq" placeholder="Αναζήτηση φορέα ή αναδόχου" aria-label="Αναζήτηση">
+<select id="lminy" aria-label="Ελάχιστα έτη">
+  <option value="0">Όλα (≥5 έτη)</option>
+  <option value="8">≥8 έτη</option>
+  <option value="10">≥10 έτη</option>
+  <option value="12">≥12 έτη</option>
+</select>
+<select id="lsort" aria-label="Ταξινόμηση">
+  <option value="years">Κατά αριθμό ετών</option>
+  <option value="streak">Κατά συνεχόμενα έτη</option>
+  <option value="total">Κατά συνολικό ποσό</option>
+  <option value="share">Κατά % δαπάνης φορέα</option>
+</select>
+<span class="count" id="lcount"></span>
+</div>
+
+<div style="overflow-x:auto;-webkit-overflow-scrolling:touch">
+<table class="data">
+<thead><tr>
+  <th>Φορέας</th>
+  <th>Ανάδοχος</th>
+  <th class="num">Έτη</th>
+  <th class="num">Συνεχόμενα</th>
+  <th class="num">Αναθέσεις</th>
+  <th class="num">Σύνολο</th>
+  <th class="num">% Φορέα</th>
+  <th>Χρονολόγιο</th>
+</tr></thead>
+<tbody id="ltbody"><tr><td colspan="8" style="text-align:center;color:var(--mute);padding:40px 0">Φόρτωση…</td></tr></tbody>
+</table>
+</div>
+
+<div class="load"><button class="btn" id="lmoreBtn" hidden>Περισσότερες εγγραφές</button></div>
+
+<p class="note">
+Εμφανίζονται μόνο ζεύγη με ≥5 διαφορετικά έτη συνεργασίας, ≥3 αναθέσεις και ≥€50.000 συνολικά.
+Ο χρόνος ανάθεσης (όχι εκτέλεσης) χρησιμοποιείται για τον υπολογισμό. Η «% Φορέα» δείχνει το μερίδιο του συγκεκριμένου αναδόχου στη συνολική δαπάνη του φορέα.
+Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.
+</p>
+"""
+    extra_css = """<style>
+.ydots{display:inline-flex;gap:3px;align-items:center;vertical-align:middle}
+.yd{width:8px;height:8px;border-radius:50%;background:var(--line);flex-shrink:0}
+.yd.on{background:var(--cu)}
+.pct-cell.hi{color:var(--cu);font-weight:700}
+.pct-cell.mid{color:var(--warn)}
+</style>"""
+    return page_shell("Μακροχρόνιες Σχέσεις", body, "loyalty",
+                      extra_head=extra_css,
+                      extra_foot=f"<script>{LOYALTY_JS}</script>")
+
+
 def build_data_issues_html(tenders):
     rows_html = ""
     n = 0
@@ -1043,6 +1285,10 @@ def main():
     n_issues = sum(1 for c in cases_data["cases"] if c["x"])
     print(f"  total={cases_data['meta']['total']} flagged={n_flagged} issues={n_issues}")
 
+    print("Building loyalty pairs…")
+    loyalty_pairs = build_loyalty_pairs_data(awards)
+    print(f"  {len(loyalty_pairs)} pairs with ≥5 years")
+
     print("Building overview.json…")
     overview = build_overview_json(awards)
     (DOCS / "data" / "overview.json").write_text(
@@ -1075,6 +1321,7 @@ def main():
         path = DOCS / "supplier" / f"{s['slug']}.html"
         path.write_text(build_supplier_page_html(s["slug"]), encoding="utf-8")
     (DOCS / "overview.html").write_text(build_overview_html(overview), encoding="utf-8")
+    (DOCS / "loyalty.html").write_text(build_loyalty_html(), encoding="utf-8")
     (DOCS / "data-issues.html").write_text(build_data_issues_html(tenders), encoding="utf-8")
     (DOCS / "method.html").write_text(build_method_html(), encoding="utf-8")
 
