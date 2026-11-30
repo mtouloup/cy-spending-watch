@@ -18,7 +18,12 @@
 <p class="page-sub">Δημόσιες συμβάσεις που κατακυρώθηκαν ανά Δήμο, 2009–σήμερα.
 Τα ποσοστά συγκέντρωσης αφορούν στο μερίδιο των 3 κορυφαίων αναδόχων.</p>
 </div>
-<div class="muni-grid"><a href="/cy-spending-watch/municipality/dimos-leykosias.html" class="muni-card">
+<input id="muni-filter" type="search" placeholder="Αναζήτηση δήμου…"
+  style="display:block;width:100%;max-width:400px;margin:0 0 20px;
+         padding:9px 14px;border:1px solid var(--line);border-radius:8px;
+         font-size:15px;background:var(--bg);color:var(--fg);outline:none"
+  oninput="filterMunis(this.value)">
+<div id="muni-grid" class="muni-grid"><a href="/cy-spending-watch/municipality/dimos-leykosias.html" class="muni-card">
 <p class="muni-name">Δήμος Λευκωσίας</p>
 <div class="muni-stats">
 <div class="muni-stat"><span class="l">Σύνολο αναθέσεων</span><span class="r">€177.169.799</span></div>
@@ -395,6 +400,16 @@
 </div>
 <span class="conc-badge conc-hi">Συγκέντρωση 100%</span>
 </a></div>
+<script>
+function filterMunis(q){
+  q=q.toLowerCase().trim();
+  document.querySelectorAll('#muni-grid .muni-card').forEach(el=>{
+    el.style.display=(!q||el.querySelector('.muni-name').textContent.toLowerCase().includes(q))?'':'none';
+  });
+}
+document.getElementById('muni-filter').addEventListener('focus',function(){this.style.borderColor='var(--cu)'});
+document.getElementById('muni-filter').addEventListener('blur',function(){this.style.borderColor='var(--line)'});
+</script>
 <p class="note">Σημείωση: τα δεδομένα καλύπτουν μερικώς ορισμένους δήμους.
 Ο Δήμος Πάφου εμφανίζει π.χ. μόνο ~€181k για το 2026, ενώ η πραγματική δαπάνη είναι πολύ μεγαλύτερη.
 Δήμοι που συγχωνεύθηκαν το 2024 εμφανίζονται με το ιστορικό τους όνομα.</p>
