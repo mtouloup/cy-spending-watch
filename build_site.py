@@ -3,7 +3,7 @@
 Reads data/tenders_scored.csv, data/all_awards.csv, data/data_issues.csv
 and writes docs/ (HTML + JSON) ready for GitHub Pages.
 """
-import csv, io, json, re, unicodedata
+import csv, io, json, re, time, unicodedata, urllib.request, urllib.parse
 from html import escape as esc
 from pathlib import Path
 from datetime import datetime, timezone
@@ -13,6 +13,45 @@ DATA = ROOT / "data"
 DOCS = ROOT / "docs"
 
 AS_OF = datetime.now(timezone.utc).strftime("%d/%m/%Y")
+
+COORDS_CACHE = DATA / "muni_coords.json"
+
+
+def _is_dimos(name: str) -> bool:
+    """True only for actual municipalities (Δήμος / ΔΗΜΟΣ followed by a space)."""
+    return bool(re.match(r'^(Δήμος |ΔΗΜΟΣ )', name))
+
+
+def geocode_municipalities(names):
+    """Nominatim geocode municipality names; cache results to data/muni_coords.json."""
+    cache = {}
+    if COORDS_CACHE.exists():
+        cache = json.loads(COORDS_CACHE.read_text(encoding="utf-8"))
+
+    missing = [n for n in names if n not in cache]
+    if missing:
+        print(f"  geocoding {len(missing)} municipalities via Nominatim…")
+    for name in missing:
+        clean = re.sub(r'\s*\([^)]*\)', '', name).strip()
+        url = "https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode({
+            "q": clean + ", Κύπρος", "format": "json",
+            "limit": 1, "countrycodes": "cy",
+        })
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "cy-spending-watch/0.1"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                results = json.loads(r.read())
+            cache[name] = {"lat": float(results[0]["lat"]), "lon": float(results[0]["lon"])} \
+                if results else None
+        except Exception as e:
+            print(f"    geocode failed: {name}: {e}")
+            cache[name] = None
+        time.sleep(1.1)
+
+    if missing:
+        COORDS_CACHE.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
+    return cache
+
 
 # ── utilities ─────────────────────────────────────────────────────────────────
 
@@ -240,17 +279,33 @@ def build_municipality_data(awards, tenders_map):
                         "total": round(float(r["total"]), 2)}
                        for k, r in repeat.iterrows()]
 
+        # last-12-months stats
+        import pandas as pd
+        cutoff = pd.Timestamp.now(tz="UTC").tz_localize(None) - pd.Timedelta(days=365)
+        grp12 = grp[grp["AWARDDATE"] >= cutoff] if "AWARDDATE" in grp.columns else grp.iloc[0:0]
+        l12_total = float(grp12["AWARDEDCONTRVALUE"].sum())
+        l12_n = int(grp12["CFTID"].nunique())
+        l12_sup = int(grp12["EONAME"].nunique())
+        if l12_total > 0 and l12_n > 0:
+            top3_12 = (grp12.groupby("EONAME")["AWARDEDCONTRVALUE"]
+                       .sum().sort_values(ascending=False).head(3).sum())
+            l12_top3 = round(float(top3_12) / l12_total, 4)
+        else:
+            l12_top3 = 0.0
+        last_12m = {"total": round(l12_total, 2), "n_awards": l12_n,
+                    "n_suppliers": l12_sup, "top3_share": l12_top3}
+
         # flagged cases for this municipality (from tenders_map)
         cases = [c for c in tenders_map if c.get("a") == auth and
                  (c.get("s", 0) > 0 or c.get("x"))]
-        cases = sorted(cases, key=lambda c: c.get("s", 0), reverse=True)[:50]
+        cases = sorted(cases, key=lambda c: c.get("d", ""), reverse=True)[:50]
 
         muni_data = {
             "name": auth, "slug": slug, "total": round(total, 2),
             "n_tenders": n_tenders, "n_suppliers": n_suppliers,
             "top3_share": top3_share, "top10": top10,
             "by_quarter": by_quarter, "repeat": repeat_list,
-            "cases": cases,
+            "cases": cases, "last_12m": last_12m,
         }
 
         summaries.append({
@@ -258,6 +313,8 @@ def build_municipality_data(awards, tenders_map):
             "n_tenders": n_tenders, "n_suppliers": n_suppliers,
             "top3_share": top3_share,
             "top_supplier": top10[0]["name"] if top10 else "",
+            "is_dimos": _is_dimos(auth),
+            "last_12m": last_12m,
         })
 
         # write per-municipality JSON
@@ -290,6 +347,9 @@ a{color:var(--cu);text-decoration:none}a:hover{text-decoration:underline}
   padding:12px 20px 12px 0;border-right:1px solid var(--line);margin-right:8px;flex-shrink:0}
 .nav-brand:hover{text-decoration:none;color:var(--cu)}
 .nav-links{display:flex;flex-wrap:wrap;gap:0;overflow:hidden}
+.nav-burger{display:none;background:none;border:none;cursor:pointer;
+  padding:10px 0 10px 12px;font-size:24px;line-height:1;color:var(--ink);
+  margin-left:auto;flex-shrink:0}
 .nav-link{font-size:14px;font-weight:500;color:var(--mute);padding:16px 12px;
   white-space:nowrap;border-bottom:2px solid transparent}
 .nav-link:hover{color:var(--ink);text-decoration:none}
@@ -416,6 +476,15 @@ h2.section:first-of-type{border-top:none;padding-top:0;margin-top:0}
   .kpis{gap:20px}.kpi b{font-size:24px}.count{margin-left:0;width:100%}
   .nav-brand{font-size:13px;padding-right:12px;margin-right:4px}
 }
+@media(max-width:640px){
+  .nav{flex-wrap:wrap;padding:0 12px;gap:0}
+  .nav-brand{border-right:none;padding-right:0;margin-right:0}
+  .nav-burger{display:flex;align-items:center}
+  .nav-links{display:none;flex-direction:column;width:100%;
+    border-top:1px solid var(--line);padding:4px 0 8px;overflow:visible;flex-wrap:nowrap}
+  .nav.open .nav-links{display:flex}
+  .nav-link{padding:11px 4px;font-size:15px;border-bottom:2px solid transparent}
+}
 @media(max-width:600px){
   /* hero stacks vertically so subtitle never word-wraps */
   .hero-cols{grid-template-columns:1fr;gap:12px;align-items:start}
@@ -434,11 +503,6 @@ h2.section:first-of-type{border-top:none;padding-top:0;margin-top:0}
 @media(max-width:420px){
   .case{grid-template-columns:52px minmax(0,1fr);padding:14px;gap:12px}.score{height:52px}
   .score b{font-size:22px}
-  /* nav: scrollable instead of hidden */
-  .nav{padding:0 10px}
-  .nav-links{display:flex;flex:1;overflow-x:auto;-webkit-overflow-scrolling:touch;flex-wrap:nowrap;scrollbar-width:none}
-  .nav-links::-webkit-scrollbar{display:none}
-  .nav-link{padding:12px 8px;font-size:13px}
   /* tables scroll horizontally */
   table.data{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
   /* more-btn full width */
@@ -453,6 +517,7 @@ def nav_html(active="feed"):
     items = [
         ("feed", "/cy-spending-watch/", "Σήματα ελέγχου"),
         ("municipalities", "/cy-spending-watch/municipality/", "Δήμοι"),
+        ("map", "/cy-spending-watch/map.html", "Χάρτης"),
         ("suppliers", "/cy-spending-watch/supplier/", "Ανάδοχοι"),
         ("loyalty", "/cy-spending-watch/loyalty.html", "Μακροχρόνιες Σχέσεις"),
         ("patterns", "/cy-spending-watch/patterns.html", "Ευρήματα"),
@@ -465,10 +530,21 @@ def nav_html(active="feed"):
         f'<a href="{href}" class="nav-link{" active" if k == active else ""}">{label}</a>'
         for k, href, label in items
     )
-    return (f'<nav class="nav">'
-            f'<a href="/cy-spending-watch/" class="nav-brand">Πού πάει το δημόσιο χρήμα;</a>'
-            f'<div class="nav-links">{links}</div>'
-            f'</nav>')
+    return (
+        f'<nav class="nav" id="site-nav">'
+        f'<a href="/cy-spending-watch/" class="nav-brand">Πού πάει το δημόσιο χρήμα;</a>'
+        f'<button class="nav-burger" aria-label="Μενού" aria-expanded="false"'
+        f' onclick="var n=document.getElementById(\'site-nav\'),o=n.classList.toggle(\'open\');'
+        f'this.setAttribute(\'aria-expanded\',o);this.textContent=o?\'✕\':\'☰\'">☰</button>'
+        f'<div class="nav-links" id="nav-links">{links}</div>'
+        f'<script>document.getElementById("nav-links").addEventListener("click",function(e){{'
+        f'if(e.target.classList.contains("nav-link")){{'
+        f'var n=document.getElementById("site-nav");'
+        f'n.classList.remove("open");'
+        f'var b=n.querySelector(".nav-burger");if(b){{b.textContent="☰";b.setAttribute("aria-expanded","false");}}'
+        f'}}}});</script>'
+        f'</nav>'
+    )
 
 
 def page_shell(title, body, active_nav="feed", *, extra_head="", extra_foot="", root_rel=""):
@@ -647,9 +723,9 @@ def build_index_html():
 <div class="tools">
 <input type="search" id="q" placeholder="Αναζήτηση φορέα, αναδόχου ή τίτλου" aria-label="Αναζήτηση">
 <select id="sort" aria-label="Ταξινόμηση">
+<option value="d" selected>Πιο πρόσφατες</option>
 <option value="s">Κατά βαθμολογία</option>
 <option value="v">Κατά ποσό ανάθεσης</option>
-<option value="d">Πιο πρόσφατες</option>
 </select>
 <span class="count" id="count"></span>
 </div>
@@ -695,7 +771,22 @@ def build_municipality_index_html(summaries):
 <p class="page-sub">Δημόσιες συμβάσεις που κατακυρώθηκαν ανά Δήμο, 2009–σήμερα.
 Τα ποσοστά συγκέντρωσης αφορούν στο μερίδιο των 3 κορυφαίων αναδόχων.</p>
 </div>
-<div class="muni-grid">{"".join(cards)}</div>
+<input id="muni-filter" type="search" placeholder="Αναζήτηση δήμου…"
+  style="display:block;width:100%;max-width:400px;margin:0 0 20px;
+         padding:9px 14px;border:1px solid var(--line);border-radius:8px;
+         font-size:15px;background:var(--bg);color:var(--fg);outline:none"
+  oninput="filterMunis(this.value)">
+<div id="muni-grid" class="muni-grid">{"".join(cards)}</div>
+<script>
+function filterMunis(q){{
+  q=q.toLowerCase().trim();
+  document.querySelectorAll('#muni-grid .muni-card').forEach(el=>{{
+    el.style.display=(!q||el.querySelector('.muni-name').textContent.toLowerCase().includes(q))?'':'none';
+  }});
+}}
+document.getElementById('muni-filter').addEventListener('focus',function(){{this.style.borderColor='var(--cu)'}});
+document.getElementById('muni-filter').addEventListener('blur',function(){{this.style.borderColor='var(--line)'}});
+</script>
 <p class="note">Σημείωση: τα δεδομένα καλύπτουν μερικώς ορισμένους δήμους.
 Ο Δήμος Πάφου εμφανίζει π.χ. μόνο ~€181k για το 2026, ενώ η πραγματική δαπάνη είναι πολύ μεγαλύτερη.
 Δήμοι που συγχωνεύθηκαν το 2024 εμφανίζονται με το ιστορικό τους όνομα.</p>
@@ -734,6 +825,20 @@ fetch(`../data/muni/${SLUG}.json`).then(r=>r.json()).then(d=>{
     [pct(d.top3_share),'Μερίδιο κορυφαίων 3',d.top3_share>=0.6?1:0],
   ].map(k=>'<div class="kpi'+(k[2]?' hot':'')+'"><b>'+esc(k[0])+'</b><span>'+esc(k[1])+'</span></div>').join('');
 
+  if(d.last_12m){
+    const l=d.last_12m;
+    let s;
+    if(l.n_awards<10){
+      s=`Τους τελευταίους 12 μήνες καταγράφονται μόνο <b>${l.n_awards}</b> αναθέσεις — δεν επαρκούν για συμπεράσματα.`;
+    } else {
+      const pct12=Math.round(l.top3_share*100);
+      s=`Τους τελευταίους 12 μήνες, <b>${esc(d.name)}</b> ανέθεσε <b>${eur(l.total)}</b> `+
+        `σε ${l.n_suppliers} εταιρεί${l.n_suppliers===1?'α':'ες'}, `+
+        `με τους 3 κορυφαίους να λαμβάνουν <b>${pct12}%</b>.`;
+    }
+    document.getElementById('summary-12m').innerHTML=s;
+  }
+
   const maxSup=Math.max(...d.top10.map(x=>x.total),1);
   document.getElementById('top10').innerHTML='<table class="data"><thead><tr><th>#</th><th>Ανάδοχος</th><th class="num">Ποσό</th><th class="pct">Μερίδιο</th><th></th></tr></thead><tbody>'+
     d.top10.map((s,i)=>`<tr><td>${i+1}</td><td><a href="/cy-spending-watch/supplier/${esc(s.slug)}.html#auth=${encodeURIComponent(d.name)}" style="color:var(--cu);text-decoration:none;font-weight:600">${esc(s.name)}</a></td><td class="num">${eur(s.total)}</td><td class="pct">${pct(s.share)}</td><td><div class="bar-cell"><div class="bar"><i style="width:${(s.total/maxSup*100).toFixed(1)}%"></i></div></div></td></tr>`).join('')+'</tbody></table>';
@@ -764,6 +869,7 @@ fetch(`../data/muni/${SLUG}.json`).then(r=>r.json()).then(d=>{
     body = f"""
 <div class="page-header">
 <h1 class="page-title" id="muni-name">Φόρτωση…</h1>
+<p id="summary-12m" style="font-size:15px;color:var(--mute);margin:4px 0 12px"></p>
 <div class="kpis" id="kpis"></div>
 </div>
 
@@ -1817,6 +1923,100 @@ def build_method_html():
     return page_shell("Μεθοδολογία", METHOD_BODY, "method")
 
 
+# ── Concentration map ──────────────────────────────────────────────────────────
+
+MAP_JS = r"""
+{
+const THRESHOLD = 15; // grey out municipalities with fewer awards
+
+const conc_color = s => s < 0.50 ? '#2a9d5c'
+                      : s < 0.65 ? '#e9c46a'
+                      : s < 0.80 ? '#e97d2b'
+                      :            '#c0392b';
+
+const map = L.map('map-canvas').setView([34.92, 33.08], 9);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© <a href="https://openstreetmap.org">OpenStreetMap</a>',
+  maxZoom: 15,
+}).addTo(map);
+
+fetch('/cy-spending-watch/data/municipalities.json')
+  .then(r => r.json())
+  .then(munis => {
+    munis.filter(m => m.is_dimos && m.lat && m.lon).forEach(m => {
+      const thin = m.n_tenders < THRESHOLD;
+      const color = thin ? '#aaa' : conc_color(m.top3_share);
+      const pct = Math.round(m.top3_share * 100);
+      const eur = n => '€' + Math.round(n).toLocaleString('el-GR');
+      const l = m.last_12m || {};
+      const pct12 = l.top3_share ? Math.round(l.top3_share * 100) : null;
+
+      const marker = L.circleMarker([m.lat, m.lon], {
+        radius: 11,
+        fillColor: color,
+        color: '#fff',
+        weight: 2,
+        fillOpacity: thin ? 0.35 : 0.88,
+        dashArray: thin ? '5 4' : null,
+      }).addTo(map);
+
+      let tip = `<b>${m.name}</b><br>`
+              + `Κορυφαίοι 3: <b>${pct}%</b> (${m.n_tenders} αναθέσεις)<br>`
+              + `Σύνολο: ${eur(m.total)}`;
+      if (pct12 !== null && l.n_awards >= 10) {
+        tip += `<br><span style="color:#888">Τελ. 12μ: ${pct12}% · ${eur(l.total)}</span>`;
+      }
+      if (thin) tip += `<br><i style="color:#c00">Λίγα δεδομένα</i>`;
+      marker.bindTooltip(tip, {sticky: true, opacity: 0.95});
+      marker.on('click', () => {
+        window.location.href = '/cy-spending-watch/municipality/' + m.slug + '.html';
+      });
+      marker.on('mouseover', function() { this.openTooltip(); });
+    });
+
+    // Legend
+    const legend = L.control({position: 'bottomright'});
+    legend.onAdd = () => {
+      const d = L.DomUtil.create('div');
+      d.style.cssText = 'background:#fff;padding:10px 14px;border-radius:8px;font-size:13px;line-height:1.8;box-shadow:0 1px 6px rgba(0,0,0,.2)';
+      d.innerHTML = '<b>Μερίδιο κορυφαίων 3</b><br>'
+        + '<span style="color:#2a9d5c">●</span> &lt;50% (διαφοροποιημένο)<br>'
+        + '<span style="color:#e9c46a">●</span> 50–65%<br>'
+        + '<span style="color:#e97d2b">●</span> 65–80%<br>'
+        + '<span style="color:#c0392b">●</span> &gt;80% (συγκεντρωμένο)<br>'
+        + '<span style="color:#aaa">◌</span> &lt;15 αναθέσεις (αναξιόπιστο)';
+      return d;
+    };
+    legend.addTo(map);
+  });
+}
+"""
+
+
+def build_map_html():
+    extra_head = (
+        '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">'
+        '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>'
+        '<style>#map-canvas{height:calc(100vh - 100px);border-radius:8px}'
+        '.leaflet-container{font-family:Commissioner,"Segoe UI",system-ui,sans-serif}</style>'
+    )
+    body = """
+<h1 class="page-title" style="margin-bottom:6px">Χάρτης Συγκέντρωσης Αναθέσεων</h1>
+<p style="color:var(--mute);font-size:14px;margin:0 0 14px">
+Κάθε κύκλος = ένας Δήμος. Χρώμα: μερίδιο των 3 κορυφαίων αναδόχων επί του συνόλου των αναθέσεων
+(ολόκληρη η περίοδος). Πατήστε για να ανοίξετε τη σελίδα του δήμου.
+</p>
+<div id="map-canvas"></div>
+"""
+    return page_shell(
+        "Χάρτης Συγκέντρωσης",
+        body,
+        active_nav="map",
+        extra_head=extra_head,
+        extra_foot=f"<script>{MAP_JS}</script>",
+    )
+
+
 # ── Kohesio (EU Structural Funds) ─────────────────────────────────────────────
 
 KOHESIO_BENEF = Path(__file__).parent / "data" / "kohesio_beneficiaries.json"
@@ -1963,6 +2163,11 @@ def main():
 
     print("Building municipality data…")
     munis = build_municipality_data(awards, cases_data["cases"])
+    coords = geocode_municipalities([m["name"] for m in munis])
+    for m in munis:
+        c = coords.get(m["name"])
+        m["lat"] = c["lat"] if c else None
+        m["lon"] = c["lon"] if c else None
     (DOCS / "data" / "municipalities.json").write_text(
         json.dumps(munis, ensure_ascii=False, separators=(",", ":")),
         encoding="utf-8")
@@ -2003,6 +2208,9 @@ def main():
               f"{kohesio_page['meta']['n_proj']} projects")
     else:
         print("  skipped (run fetch_kohesio.py first)")
+
+    print("Building concentration map…")
+    (DOCS / "map.html").write_text(build_map_html(), encoding="utf-8")
 
     n_html = sum(1 for _ in DOCS.rglob("*.html"))
     n_json = sum(1 for _ in DOCS.rglob("*.json"))
