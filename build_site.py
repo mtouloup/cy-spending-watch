@@ -457,6 +457,7 @@ def nav_html(active="feed"):
         ("loyalty", "/cy-spending-watch/loyalty.html", "Μακροχρόνιες Σχέσεις"),
         ("patterns", "/cy-spending-watch/patterns.html", "Ευρήματα"),
         ("overview", "/cy-spending-watch/overview.html", "Τα χρήματά μας"),
+        ("eu-funds", "/cy-spending-watch/eu-funds.html", "ΕΕ Χρηματοδοτήσεις"),
         ("data-issues", "/cy-spending-watch/data-issues.html", "Λάθη δεδομένων"),
         ("method", "/cy-spending-watch/method.html", "Μεθοδολογία"),
     ]
@@ -1816,6 +1817,112 @@ def build_method_html():
     return page_shell("Μεθοδολογία", METHOD_BODY, "method")
 
 
+# ── Kohesio (EU Structural Funds) ─────────────────────────────────────────────
+
+KOHESIO_BENEF = Path(__file__).parent / "data" / "kohesio_beneficiaries.json"
+KOHESIO_PROJ  = Path(__file__).parent / "data" / "kohesio_projects.json"
+
+
+def build_kohesio_data():
+    """Read Kohesio JSON files and return compact dicts for the page."""
+    if not KOHESIO_BENEF.exists() or not KOHESIO_PROJ.exists():
+        return None, None
+    benef_raw = json.loads(KOHESIO_BENEF.read_text(encoding="utf-8"))
+    proj_raw  = json.loads(KOHESIO_PROJ.read_text(encoding="utf-8"))
+    benef = [{"name": b["name"], "eu": b["eu_budget"], "total": b["total"],
+               "n": b["n_projects"]}
+             for b in benef_raw["items"] if b["name"]]
+    proj  = [{"title": p["title"], "eu": p["eu_budget"], "total": p["total"],
+               "start": p["start"], "end": p["end"],
+               "obj": ", ".join(p.get("objectives") or [])}
+             for p in proj_raw["items"] if p["title"]]
+    meta  = {
+        "n_benef_shown": len(benef),
+        "n_benef_total": benef_raw.get("total", len(benef)),
+        "n_proj": len(proj),
+        "eu_total_benef": sum(b["eu"] for b in benef),
+        "eu_total_proj":  sum(p["eu"] for p in proj),
+        "fetched": benef_raw.get("fetched", "")[:10],
+    }
+    return {"meta": meta, "beneficiaries": benef[:200], "projects": proj[:200]}, \
+           {"meta": meta, "beneficiaries": benef, "projects": proj}
+
+
+EU_FUNDS_JS = r"""
+{
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur=n=>'€'+Math.round(n).toLocaleString('el-GR');
+
+fetch('/cy-spending-watch/data/kohesio.json')
+  .then(r=>r.json())
+  .then(d=>{
+    const m=d.meta;
+
+    // KPI bar
+    document.getElementById('kpis').innerHTML=[
+      {l:'Συνολικά έργα ΕΕ',v:m.n_proj.toLocaleString('el-GR')},
+      {l:'ΕΕ προς δικαιούχους (top '+m.n_benef_shown+')',v:eur(m.eu_total_benef)},
+      {l:'ΕΕ προς έργα (σύνολο)',v:eur(m.eu_total_proj)},
+    ].map(k=>`<div class="kpi"><div class="kpi-val">${k.v}</div><div class="kpi-lbl">${k.l}</div></div>`).join('');
+
+    // Beneficiaries table (top 50 by EU budget)
+    const bRows=d.beneficiaries.slice(0,50).map((b,i)=>`
+<tr><td>${i+1}</td><td>${esc(b.name)}</td>
+<td class="num">${eur(b.eu)}</td>
+<td class="num">${eur(b.total)}</td>
+<td class="num">${b.n}</td></tr>`).join('');
+    document.getElementById('benef-table').innerHTML=`
+<table class="data-table"><thead><tr>
+<th>#</th><th>Δικαιούχος</th><th class="num">ΕΕ Χρηματοδότηση</th>
+<th class="num">Συνολικό κόστος</th><th class="num">Έργα</th>
+</tr></thead><tbody>${bRows}</tbody></table>`;
+
+    // Projects table (top 50 by EU budget)
+    const pRows=d.projects.slice(0,50).map((p,i)=>`
+<tr><td>${i+1}</td><td style="max-width:360px">${esc(p.title)}</td>
+<td class="num">${eur(p.eu)}</td>
+<td>${p.start||'—'}</td><td>${p.end||'—'}</td>
+<td>${esc(p.obj)}</td></tr>`).join('');
+    document.getElementById('proj-table').innerHTML=`
+<table class="data-table"><thead><tr>
+<th>#</th><th>Τίτλος έργου</th><th class="num">ΕΕ Χρηματοδότηση</th>
+<th>Έναρξη</th><th>Λήξη</th><th>Στόχος</th>
+</tr></thead><tbody>${pRows}</tbody></table>`;
+  });
+}
+"""
+
+
+def build_kohesio_html():
+    body = """
+<h1 class="page-title">ΕΕ Χρηματοδοτήσεις · Διαρθρωτικά Ταμεία</h1>
+<p style="color:var(--mute);margin-bottom:16px">
+Πηγή: <a href="https://kohesio.ec.europa.eu" target="_blank" rel="noopener">Kohesio</a>
+(Ευρωπαϊκή Επιτροπή) — χρηματοδοτήσεις 2014–2020 &amp; 2021–2027 από ΕΤΠΑ, Ταμείο
+Συνοχής, ΕΚΤ και ΤΔΜ. Άδεια δεδομένων: CC BY 4.0.
+</p>
+
+<div id="kpis" class="kpi-row" style="margin-bottom:24px">Φόρτωση…</div>
+
+<h2 class="section">Κορυφαίοι δικαιούχοι (top 50 κατά χρηματοδότηση ΕΕ)</h2>
+<div id="benef-table">Φόρτωση…</div>
+
+<h2 class="section" style="margin-top:32px">Κορυφαία έργα (top 50 κατά χρηματοδότηση ΕΕ)</h2>
+<div id="proj-table">Φόρτωση…</div>
+
+<p style="color:var(--mute);font-size:12px;margin-top:24px">
+Τα δεδομένα δικαιούχων καλύπτουν τους μεγαλύτερους αποδέκτες· η πλήρης λίστα
+ενημερώνεται νυχτερινά μέσω GitHub Actions.
+</p>
+"""
+    return page_shell(
+        "ΕΕ Χρηματοδοτήσεις",
+        body,
+        active_nav="eu-funds",
+        extra_foot=f"<script>{EU_FUNDS_JS}</script>",
+    )
+
+
 # ── main ──────────────────────────────────────────────────────────────────────
 
 def main():
@@ -1884,6 +1991,18 @@ def main():
     (DOCS / "patterns.html").write_text(build_patterns_html(), encoding="utf-8")
     (DOCS / "data-issues.html").write_text(build_data_issues_html(tenders), encoding="utf-8")
     (DOCS / "method.html").write_text(build_method_html(), encoding="utf-8")
+
+    print("Building Kohesio (EU funds) data…")
+    kohesio_page, kohesio_full = build_kohesio_data()
+    if kohesio_page:
+        (DOCS / "data" / "kohesio.json").write_text(
+            json.dumps(kohesio_page, ensure_ascii=False, separators=(",", ":")),
+            encoding="utf-8")
+        (DOCS / "eu-funds.html").write_text(build_kohesio_html(), encoding="utf-8")
+        print(f"  {kohesio_page['meta']['n_benef_shown']} beneficiaries, "
+              f"{kohesio_page['meta']['n_proj']} projects")
+    else:
+        print("  skipped (run fetch_kohesio.py first)")
 
     n_html = sum(1 for _ in DOCS.rglob("*.html"))
     n_json = sum(1 for _ in DOCS.rglob("*.json"))
