@@ -12,6 +12,16 @@ data/ted_raw/
 # Derived intermediate file — regenerated every run from all_awards.csv + ted_awards.csv
 data/all_awards_combined.csv
 
+# Kohesio fetcher outputs (fetched on demand; large)
+data/kohesio_beneficiaries.json
+data/kohesio_projects.json
+data/kohesio_manifest.json
+data/_progress_beneficiaries.json
+data/_progress_projects.json
+
+# Nominatim geocoding cache (regenerated if missing)
+data/muni_coords.json
+
 # Editor / OS
 .DS_Store
 Thumbs.db
