@@ -581,6 +581,7 @@ def page_shell(title, body, active_nav="feed", *, extra_head="", extra_foot="", 
 Τελευταία ενημέρωση: {AS_OF}. <a href="{SITE_ROOT}/method.html">Μεθοδολογία</a> ·
 <a href="https://github.com/mtouloup/cy-spending-watch/issues">Αναφορά προβλήματος</a>.</p>
 <p class="disclaimer">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.</p>
+<p style="margin-top:8px">Developed by <a href="https://menova.digital" target="_blank" rel="noopener">Menova Digital</a></p>
 </footer>
 {extra_foot}
 </body>
