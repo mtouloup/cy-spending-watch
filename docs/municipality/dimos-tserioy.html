@@ -35,7 +35,7 @@ const SLUG="dimos-tserioy";
 </main>
 <footer class="footer">
 <p>Δεδομένα: <a href="https://data.gov.cy/el/dataset/780">data.gov.cy</a>, Γενικό Λογιστήριο, άδεια CC BY 4.0.
-Τελευταία ενημέρωση: 01/12/2026. <a href="/cy-spending-watch/method.html">Μεθοδολογία</a> ·
+Τελευταία ενημέρωση: 02/12/2026. <a href="/cy-spending-watch/method.html">Μεθοδολογία</a> ·
 <a href="https://github.com/mtouloup/cy-spending-watch/issues">Αναφορά προβλήματος</a>.</p>
 <p class="disclaimer">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.</p>
 </footer>
@@ -96,7 +96,7 @@ fetch(`../data/muni/${SLUG}.json`).then(r=>r.json()).then(d=>{
       const est=r.e>0?eur(r.e):'—';
       const winnersHtml=(r.ww&&r.ww.length>1)?r.ww.map(w=>`<span style="display:block">${esc(w)}</span>`).join(''):esc(r.w||'—');
       return `<article class="case" tabindex="0"><div>${sc}</div><div><p class="auth">${esc(r.a)}</p><p class="ttl">${esc(r.t)}</p><ul class="why">${r.f.map(f=>`<li class="${f[0]==='d'?'d':''}">${esc(why(f))}</li>`).join('')}</ul><div class="meta"><span>Ανάθεση <b>${eur(r.v)}</b></span><span>Εκτίμηση <b>${est}</b></span><span><b>${dt(r.d)}</b></span></div>
-<div class="more"><h3 style="font-size:13px;font-weight:700;margin:0 0 8px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em">Πλήρη στοιχεία</h3><dl class="detail-dl"><dt>Ανάδοχος</dt><dd>${winnersHtml}</dd><dt>Διαδικασία</dt><dd>${esc(r.p||'—')}</dd><dt>Είδος σύμβασης</dt><dd>${esc(r.ct||'—')}</dd><dt>Κωδικός CPV</dt><dd>${esc(r.cpv||'—')}</dd><dt>Χρηματοδότηση ΕΕ</dt><dd>${r.eu&&r.eu.toLowerCase().includes('ναι')?'<span style="color:#2a9d5c;font-weight:700">Ναι</span>':'Όχι / άγνωστο'}</dd><dt>Αρ. CfT</dt><dd>${esc(r.i||'—')}</dd></dl></div>
+<div class="more"><h3 style="font-size:13px;font-weight:700;margin:0 0 8px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em">Πλήρη στοιχεία</h3><dl class="detail-dl"><dt>Ανάδοχος</dt><dd>${winnersHtml}</dd><dt>Διαδικασία</dt><dd>${esc(r.p||'—')}</dd><dt>Είδος σύμβασης</dt><dd>${esc(r.ct||'—')}</dd><dt>Κωδικός CPV</dt><dd>${esc(r.cpv||'—')}</dd><dt>Χρηματοδότηση ΕΕ</dt><dd>${r.eu&&r.eu.toLowerCase().includes('ναι')?'<span style="color:#2a9d5c;font-weight:700">Ναι</span>':'Όχι / άγνωστο'}</dd><dt>Αρ. CfT</dt><dd>${esc(r.i||'—')}</dd></dl>${r.eproc?`<div class="acts" style="margin-top:10px"><a href="${esc(r.eproc)}" target="_blank" rel="noopener" class="btn" style="text-decoration:none">Έγγραφα eProcurement ↗</a></div>`:''}</div>
 </div></article>`;
     }).join('');
     document.getElementById('cases').addEventListener('click',e=>{const c=e.target.closest('.case');if(c)c.classList.toggle('open')});
