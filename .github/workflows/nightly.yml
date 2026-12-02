@@ -36,6 +36,8 @@ jobs:
         run: python score_cy_procurement.py data/all_awards_combined.csv data
       - name: Build static site
         run: python build_site.py
+        env:
+          SITE_ROOT: ""
       - name: Commit new data and site
         run: |
           git config user.name "cy-spending-watch bot"
