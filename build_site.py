@@ -3,10 +3,12 @@
 Reads data/tenders_scored.csv, data/all_awards.csv, data/data_issues.csv
 and writes docs/ (HTML + JSON) ready for GitHub Pages.
 """
-import csv, io, json, re, time, unicodedata, urllib.request, urllib.parse
+import csv, io, json, os, re, time, unicodedata, urllib.request, urllib.parse
 from html import escape as esc
 from pathlib import Path
 from datetime import datetime, timezone
+
+SITE_ROOT = os.environ.get("SITE_ROOT", "")
 
 ROOT = Path(__file__).parent
 DATA = ROOT / "data"
@@ -521,16 +523,17 @@ GOOGLE_FONTS = '<link rel="preconnect" href="https://fonts.googleapis.com"><link
 
 def nav_html(active="feed"):
     items = [
-        ("feed", "/cy-spending-watch/", "Σήματα ελέγχου"),
-        ("municipalities", "/cy-spending-watch/municipality/", "Δήμοι"),
-        ("map", "/cy-spending-watch/map.html", "Χάρτης"),
-        ("suppliers", "/cy-spending-watch/supplier/", "Ανάδοχοι"),
-        ("loyalty", "/cy-spending-watch/loyalty.html", "Μακροχρόνιες Σχέσεις"),
-        ("patterns", "/cy-spending-watch/patterns.html", "Ευρήματα"),
-        ("overview", "/cy-spending-watch/overview.html", "Τα χρήματά μας"),
-        ("eu-funds", "/cy-spending-watch/eu-funds.html", "ΕΕ Χρηματοδοτήσεις"),
-        ("data-issues", "/cy-spending-watch/data-issues.html", "Λάθη δεδομένων"),
-        ("method", "/cy-spending-watch/method.html", "Μεθοδολογία"),
+        ("feed", f"{SITE_ROOT}/", "Σήματα ελέγχου"),
+        ("municipalities", f"{SITE_ROOT}/municipality/", "Δήμοι"),
+        ("map", f"{SITE_ROOT}/map.html", "Χάρτης"),
+        ("suppliers", f"{SITE_ROOT}/supplier/", "Ανάδοχοι"),
+        ("loyalty", f"{SITE_ROOT}/loyalty.html", "Μακροχρόνιες Σχέσεις"),
+        ("patterns", f"{SITE_ROOT}/patterns.html", "Ευρήματα"),
+        ("overview", f"{SITE_ROOT}/overview.html", "Τα χρήματά μας"),
+        ("eu-funds", f"{SITE_ROOT}/eu-funds.html", "ΕΕ Χρηματοδοτήσεις"),
+        ("data-issues", f"{SITE_ROOT}/data-issues.html", "Λάθη δεδομένων"),
+        ("method", f"{SITE_ROOT}/method.html", "Μεθοδολογία"),
+        ("suggest", f"{SITE_ROOT}/suggest.html", "Πρότεινε"),
     ]
     links = "".join(
         f'<a href="{href}" class="nav-link{" active" if k == active else ""}">{label}</a>'
@@ -538,7 +541,7 @@ def nav_html(active="feed"):
     )
     return (
         f'<nav class="nav" id="site-nav">'
-        f'<a href="/cy-spending-watch/" class="nav-brand">Πού πάει το δημόσιο χρήμα;</a>'
+        f'<a href="{SITE_ROOT}/" class="nav-brand">Πού πάει το δημόσιο χρήμα;</a>'
         f'<button class="nav-burger" aria-label="Μενού" aria-expanded="false"'
         f' onclick="var n=document.getElementById(\'site-nav\'),o=n.classList.toggle(\'open\');'
         f'this.setAttribute(\'aria-expanded\',o);this.textContent=o?\'✕\':\'☰\'">☰</button>'
@@ -563,6 +566,7 @@ def page_shell(title, body, active_nav="feed", *, extra_head="", extra_foot="", 
 <title>{esc(title)} · Δημόσιες Συμβάσεις Κύπρου</title>
 {GOOGLE_FONTS}
 <link rel="stylesheet" href="{css_path}">
+<script>const SR={json.dumps(SITE_ROOT)};</script>
 {extra_head}
 </head>
 <body>
@@ -574,9 +578,10 @@ def page_shell(title, body, active_nav="feed", *, extra_head="", extra_foot="", 
 </main>
 <footer class="footer">
 <p>Δεδομένα: <a href="https://data.gov.cy/el/dataset/780">data.gov.cy</a>, Γενικό Λογιστήριο, άδεια CC BY 4.0.
-Τελευταία ενημέρωση: {AS_OF}. <a href="/cy-spending-watch/method.html">Μεθοδολογία</a> ·
+Τελευταία ενημέρωση: {AS_OF}. <a href="{SITE_ROOT}/method.html">Μεθοδολογία</a> ·
 <a href="https://github.com/mtouloup/cy-spending-watch/issues">Αναφορά προβλήματος</a>.</p>
 <p class="disclaimer">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.</p>
+<p style="margin-top:8px">Developed by <a href="https://menova.digital" target="_blank" rel="noopener">Menova Digital</a></p>
 </footer>
 {extra_foot}
 </body>
@@ -792,7 +797,7 @@ def build_municipality_index_html(summaries):
         neg_pct = m.get("neg_pct", 0)
         neg_badge = (f'<span class="conc-badge conc-hi" title="Ποσοστό διαπραγμάτευσης χωρίς δημοσίευση">'
                      f'Διαπραγμ. {neg_pct*100:.0f}%</span>') if neg_pct >= 0.15 else ""
-        cards.append(f"""<a href="/cy-spending-watch/municipality/{esc(m['slug'])}.html" class="muni-card">
+        cards.append(f"""<a href="{SITE_ROOT}/municipality/{esc(m['slug'])}.html" class="muni-card">
 <p class="muni-name">{esc(m['name'])}</p>
 <div class="muni-stats">
 <div class="muni-stat"><span class="l">Σύνολο αναθέσεων</span><span class="r">{eur(m['total'])}</span></div>
@@ -878,7 +883,7 @@ fetch(`../data/muni/${SLUG}.json`).then(r=>r.json()).then(d=>{
 
   const maxSup=Math.max(...d.top10.map(x=>x.total),1);
   document.getElementById('top10').innerHTML='<table class="data"><thead><tr><th>#</th><th>Ανάδοχος</th><th class="num">Ποσό</th><th class="pct">Μερίδιο</th><th></th></tr></thead><tbody>'+
-    d.top10.map((s,i)=>`<tr><td>${i+1}</td><td><a href="/cy-spending-watch/supplier/${esc(s.slug)}.html#auth=${encodeURIComponent(d.name)}" style="color:var(--cu);text-decoration:none;font-weight:600">${esc(s.name)}</a></td><td class="num">${eur(s.total)}</td><td class="pct">${pct(s.share)}</td><td><div class="bar-cell"><div class="bar"><i style="width:${(s.total/maxSup*100).toFixed(1)}%"></i></div></div></td></tr>`).join('')+'</tbody></table>';
+    d.top10.map((s,i)=>`<tr><td>${i+1}</td><td><a href="${SR}/supplier/${esc(s.slug)}.html#auth=${encodeURIComponent(d.name)}" style="color:var(--cu);text-decoration:none;font-weight:600">${esc(s.name)}</a></td><td class="num">${eur(s.total)}</td><td class="pct">${pct(s.share)}</td><td><div class="bar-cell"><div class="bar"><i style="width:${(s.total/maxSup*100).toFixed(1)}%"></i></div></div></td></tr>`).join('')+'</tbody></table>';
 
   if(d.repeat && d.repeat.length){
     document.getElementById('repeat').innerHTML='<table class="data"><thead><tr><th>Ανάδοχος</th><th class="num">Αναθέσεις</th><th class="num">Συνοπτικές</th><th class="num">Διαπραγμ.</th><th class="num">Σύνολο</th></tr></thead><tbody>'+
@@ -1060,7 +1065,7 @@ let ALL=[], shown=50;
 
 function card(s){
   const soloBadge=s.solo_client?`<span class="conc-badge conc-hi" style="display:inline-block;margin-top:8px">Ένας πελάτης ${Math.round(s.top_share*100)}%</span>`:'';
-  return `<a href="/cy-spending-watch/supplier/${esc(s.slug)}.html" class="muni-card">
+  return `<a href="${SR}/supplier/${esc(s.slug)}.html" class="muni-card">
 <p class="muni-name">${esc(s.name)}</p>
 <div class="muni-stats">
 <div class="muni-stat"><span class="l">Σύνολο αναθέσεων</span><span class="r">${eur(s.total)}</span></div>
@@ -1097,7 +1102,7 @@ function render(){
 ['sq','sauth','ssort'].forEach(id=>document.getElementById(id).addEventListener('input',()=>{shown=50;render()}));
 document.getElementById('ssolo').addEventListener('change',()=>{shown=50;render()});
 document.getElementById('smoreBtn').addEventListener('click',()=>{shown+=50;render()});
-fetch('/cy-spending-watch/data/suppliers.json').then(r=>r.json()).then(d=>{ALL=d;render()});
+fetch(SR+'/data/suppliers.json').then(r=>r.json()).then(d=>{ALL=d;render()});
 }
 """
 
@@ -1977,7 +1982,7 @@ L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 15,
 }).addTo(map);
 
-fetch('/cy-spending-watch/data/municipalities.json')
+fetch(SR+'/data/municipalities.json')
   .then(r => r.json())
   .then(munis => {
     munis.filter(m => m.is_dimos && m.lat && m.lon).forEach(m => {
@@ -2006,7 +2011,7 @@ fetch('/cy-spending-watch/data/municipalities.json')
       if (thin) tip += `<br><i style="color:#c00">Λίγα δεδομένα</i>`;
       marker.bindTooltip(tip, {sticky: true, opacity: 0.95});
       marker.on('click', () => {
-        window.location.href = '/cy-spending-watch/municipality/' + m.slug + '.html';
+        window.location.href = SR+'/municipality/' + m.slug + '.html';
       });
       marker.on('mouseover', function() { this.openTooltip(); });
     });
@@ -2090,7 +2095,7 @@ EU_FUNDS_JS = r"""
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const eur=n=>'€'+Math.round(n).toLocaleString('el-GR');
 
-fetch('/cy-spending-watch/data/kohesio.json')
+fetch(SR+'/data/kohesio.json')
   .then(r=>r.json())
   .then(d=>{
     const m=d.meta;
@@ -2158,6 +2163,50 @@ def build_kohesio_html():
         active_nav="eu-funds",
         extra_foot=f"<script>{EU_FUNDS_JS}</script>",
     )
+
+
+def build_suggest_html():
+    repo = "https://github.com/mtouloup/cy-spending-watch"
+    body = f"""
+<h1 class="page-title">Πρότεινε λειτουργία</h1>
+<p style="max-width:620px;color:var(--mute);margin-bottom:24px">
+Έχεις ιδέα για κάτι που θα ήθελες να βλέπεις εδώ; Γράψε μια σύντομη περιγραφή
+και θα μελετηθεί για μελλοντική ανάπτυξη.
+</p>
+
+<div class="card" style="max-width:620px">
+  <label style="display:block;font-weight:600;margin-bottom:6px" for="sg-title">Τίτλος αιτήματος</label>
+  <input id="sg-title" type="text" placeholder="π.χ. Φίλτρο ανά CPV κωδικό"
+         style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--bd);border-radius:6px;font-size:14px;background:var(--bg);color:var(--tx)">
+
+  <label style="display:block;font-weight:600;margin:16px 0 6px" for="sg-body">Περιγραφή</label>
+  <textarea id="sg-body" rows="5" placeholder="Τι θα ήθελες να κάνεις ή να βλέπεις;"
+            style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--bd);border-radius:6px;font-size:14px;resize:vertical;background:var(--bg);color:var(--tx)"></textarea>
+
+  <div style="margin-top:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+    <button id="sg-btn" class="btn-primary"
+            style="padding:10px 22px;font-size:14px;font-weight:600;cursor:pointer;
+                   background:var(--cu);color:#fff;border:none;border-radius:6px">
+      Υποβολή μέσω GitHub
+    </button>
+    <span style="color:var(--mute);font-size:12px">Θα ανοίξει ένα νέο GitHub Issue.</span>
+  </div>
+</div>
+
+<div style="margin-top:28px;max-width:620px;color:var(--mute);font-size:13px">
+  <p>Εναλλακτικά, μπορείς να
+  <a href="{repo}/issues" target="_blank" rel="noopener">ανοίξεις Issue απευθείας στο GitHub</a>.</p>
+</div>
+
+<script>
+document.getElementById('sg-btn').addEventListener('click',function(){{
+  const t=encodeURIComponent(document.getElementById('sg-title').value.trim()||'Αίτημα λειτουργίας');
+  const b=encodeURIComponent(document.getElementById('sg-body').value.trim()||'(χωρίς περιγραφή)');
+  window.open('{repo}/issues/new?labels=feature-request&title='+t+'&body='+b,'_blank');
+}});
+</script>
+"""
+    return page_shell("Πρότεινε λειτουργία", body, active_nav="suggest")
 
 
 # ── main ──────────────────────────────────────────────────────────────────────
@@ -2244,10 +2293,13 @@ def main():
         print(f"  {kohesio_page['meta']['n_benef_shown']} beneficiaries, "
               f"{kohesio_page['meta']['n_proj']} projects")
     else:
-        print("  skipped (run fetch_kohesio.py first)")
+        (DOCS / "eu-funds.html").write_text(build_kohesio_html(), encoding="utf-8")
+        print("  EU funds page written (run fetch_kohesio.py for data)")
 
     print("Building concentration map…")
     (DOCS / "map.html").write_text(build_map_html(), encoding="utf-8")
+
+    (DOCS / "suggest.html").write_text(build_suggest_html(), encoding="utf-8")
 
     n_html = sum(1 for _ in DOCS.rglob("*.html"))
     n_json = sum(1 for _ in DOCS.rglob("*.json"))
