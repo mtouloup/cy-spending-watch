@@ -61,7 +61,7 @@ bad_ids = set(t.CFTID[data_err])
 d_clean = d[~d.CFTID.isin(bad_ids) & ~d.placeholder]
 for i in t.index[over]:
     flags[i].append("award %.0f%% above estimate" % ((t.at[i, "award_to_estimate"] - 1) * 100))
-score += np.where(over, np.clip(np.log2(np.nan_to_num(ratio, nan=1)) * 15, 0, 35), 0)
+score += np.where(over, np.clip(np.log2(np.nan_to_num(ratio, nan=1)) * 18, 0, 50), 0)
 
 # Signal 2: non-competitive procedure
 neg = t.procedure.str.contains("Διαπραγμάτευση χωρίς", na=False)
@@ -69,14 +69,14 @@ neg = t.procedure.str.contains("Διαπραγμάτευση χωρίς", na=Fal
 pharma = t.cpv.astype(str).str.startswith("336")
 for i in t.index[neg]:
     flags[i].append("negotiated without publication" + (" (medicine, often single-source)" if pharma[i] else ""))
-score += np.where(neg & pharma, 5, np.where(neg, 15, 0))
+score += np.where(neg & pharma, 8, np.where(neg, 20, 0))
 
 # Signal 3: short tender window on open procedures (deadline present and plausible)
 win = (t.deadline - t.published).dt.days
 short = t.procedure.eq("Ανοικτή") & win.between(0, 9)
 for i in t.index[short]:
     flags[i].append("open tender with only %d days to bid" % win[i])
-score += np.where(short, 15, 0)
+score += np.where(short, 20, 0)
 
 # Signal 4: supplier concentration at one authority (row level, deduped spend)
 pair = d_clean.groupby(["ORGANIZATIONNAME", "EONAME"]).agg(
@@ -89,7 +89,7 @@ conc = (t.pair_n >= 5) & (t.share >= 0.25)
 for i in t.index[conc]:
     flags[i].append("winner has %d awards and %.0f%% of this authority's spend"
                     % (t.at[i, "pair_n"], t.at[i, "share"] * 100))
-score += np.where(conc, 20, 0)
+score += np.where(conc, 25, 0)
 
 # Signal 5: possible splitting - same authority, supplier, CPV group, 3+ summary awards in 60 days
 s = d_clean[d_clean["Procedure El"].str.contains("Συνοπτική", na=False)
@@ -105,10 +105,10 @@ for _, grp in s.groupby(["ORGANIZATIONNAME", "EONAME", "CPV3"]):
 split = t.CFTID.isin(split_ids)
 for i in t.index[split]:
     flags[i].append("3+ summary awards to same supplier, same CPV group, within 60 days")
-score += np.where(split, 20, 0)
+score += np.where(split, 25, 0)
 
 # Weight by money at stake (log scale), cap at 100
-money = np.clip(np.log10(t.awarded.clip(lower=1)) / 7, 0, 1)  # EUR 10M -> 1.0
+money = np.clip(np.log10(t.awarded.clip(lower=1)) / 6, 0, 1)  # EUR 1M -> 1.0
 t["score"] = np.where(data_err, 0, np.clip(score * (0.5 + 0.5 * money), 0, 100)).round(0)
 t["flags"] = ["; ".join(flags[i]) for i in t.index]
 t["data_issue"] = data_err

@@ -175,8 +175,9 @@ def build_cases_json(tenders, awards):
         ex = extra.get(str(r.get("CFTID", "")), {})
         # winners: comma-separated list from scorer, strip to dedupe
         all_winners = [w.strip() for w in str(r.get("winners", "")).split(",") if w.strip()]
+        cftid_val = r.get("CFTID", "")
         cases.append({
-            "i":  r.get("CFTID", ""),
+            "i":  cftid_val,
             "s":  score if not is_err else 0,
             "a":  r.get("authority", ""),
             "t":  r.get("title", ""),
@@ -196,6 +197,7 @@ def build_cases_json(tenders, awards):
             "dl":  ex.get("dl", ""),
             "nw":  ex.get("nw", ""),
             "ca":  ex.get("ca", ""),
+            "eproc": f"https://www.eprocurement.gov.cy/epps/cft/listContractDocuments.do?resourceId={cftid_val}" if cftid_val else "",
         })
     return {"meta": {"total": total, "as_of": AS_OF}, "cases": cases}
 
@@ -231,7 +233,7 @@ def build_overview_json(awards):
 
 def build_municipality_data(awards, tenders_map):
     """Build per-municipality JSON data files. Returns list of summary dicts."""
-    munis_raw = awards[awards["ORGANIZATIONNAME"].str.contains("Δήμος|ΔΗΜΟΣ", na=False)]
+    munis_raw = awards[awards["ORGANIZATIONNAME"].apply(_is_dimos)]
     # exclude suspected data errors (ratio > 20)
     munis_raw = munis_raw[munis_raw["AWARDEDCONTRVALUE"] < 50_000_000]
 
@@ -242,6 +244,8 @@ def build_municipality_data(awards, tenders_map):
         total = float(grp["AWARDEDCONTRVALUE"].sum())
         n_tenders = grp["CFTID"].nunique()
         n_suppliers = grp["EONAME"].nunique()
+        n_neg = grp[grp["Procedure El"].str.contains("Διαπραγμάτευση", na=False)]["CFTID"].nunique()
+        neg_pct = round(n_neg / n_tenders, 4) if n_tenders > 0 else 0
         slug = slugify(auth)
 
         # top 10 suppliers by amount
@@ -306,6 +310,7 @@ def build_municipality_data(awards, tenders_map):
             "top3_share": top3_share, "top10": top10,
             "by_quarter": by_quarter, "repeat": repeat_list,
             "cases": cases, "last_12m": last_12m,
+            "neg_pct": neg_pct,
         }
 
         summaries.append({
@@ -315,6 +320,7 @@ def build_municipality_data(awards, tenders_map):
             "top_supplier": top10[0]["name"] if top10 else "",
             "is_dimos": _is_dimos(auth),
             "last_12m": last_12m,
+            "neg_pct": neg_pct,
         })
 
         # write per-municipality JSON
@@ -622,9 +628,17 @@ function bars(){
 }
 function rows(){
   const q=$('q').value.trim().toLowerCase();
+  const yr=$('fyear').value;
+  const proc=$('fproc').value;
   let r=ALL.filter(x=>view==='err'?x.x:!x.x);
   if(sig&&view==='sig')r=r.filter(x=>x.f.some(f=>f[0]===sig));
   if(q)r=r.filter(x=>(x.a+' '+x.w+' '+x.t+' '+x.i).toLowerCase().includes(q));
+  if(yr)r=r.filter(x=>x.d&&x.d.startsWith(yr));
+  if(proc){
+    if(proc==='neg')r=r.filter(x=>x.p&&x.p.includes('Διαπραγμάτευση'));
+    else if(proc==='open')r=r.filter(x=>x.p&&x.p.includes('Ανοικτή'));
+    else if(proc==='summary')r=r.filter(x=>x.p&&x.p.includes('Συνοπτική'));
+  }
   const k=$('sort').value;
   r=[...r].sort(k==='v'?(a,b)=>b.v-a.v:k==='d'?(a,b)=>b.d.localeCompare(a.d):(a,b)=>b.s-a.s||b.v-a.v);
   return r;
@@ -672,7 +686,7 @@ function card(r){
   <dt>Χρηματοδότηση ΕΕ</dt><dd>${euHtml}</dd>
   <dt>Αρ. CfT</dt><dd>${esc(r.i)}</dd>
 </dl>
-<div class="acts"><button class="btn cp" data-i="${esc(r.i)}">Αντιγραφή αρ. CfT</button></div>
+<div class="acts"><button class="btn cp" data-i="${esc(r.i)}">Αντιγραφή αρ. CfT</button>${r.eproc?`<a href="${esc(r.eproc)}" target="_blank" rel="noopener" class="btn" style="text-decoration:none;margin-left:8px">Έγγραφα eProcurement ↗</a>`:''}</div>
 </div>
 </div></article>`;
 }
@@ -688,6 +702,8 @@ $('tab-err').addEventListener('click',()=>setView('err'));
 $('sig').addEventListener('click',e=>{const b=e.target.closest('.sbar');if(!b)return;sig=sig===b.dataset.k?null:b.dataset.k;shown=30;bars();render()});
 $('q').addEventListener('input',()=>{shown=30;render()});
 $('sort').addEventListener('change',()=>{shown=30;render()});
+$('fyear').addEventListener('change',()=>{shown=30;render()});
+$('fproc').addEventListener('change',()=>{shown=30;render()});
 $('moreBtn').addEventListener('click',()=>{shown+=30;render()});
 $('list').addEventListener('click',e=>{
   const cp=e.target.closest('.cp');
@@ -697,7 +713,10 @@ $('list').addEventListener('click',e=>{
 });
 $('list').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.classList.contains('case')){e.preventDefault();e.target.classList.toggle('open')}});
 fetch('data/cases.json').then(r=>r.json()).then(d=>{
-  window._META=d.meta;ALL=d.cases;kpis();bars();render();
+  window._META=d.meta;ALL=d.cases;
+  const years=[...new Set(d.cases.filter(c=>c.d).map(c=>c.d.slice(0,4)))].sort().reverse();
+  const yr=$('fyear');years.forEach(y=>{const o=document.createElement('option');o.value=y;o.textContent=y;yr.appendChild(o)});
+  kpis();bars();render();
 }).catch(()=>{$('list').innerHTML='<p class="empty">Τα δεδομένα δεν φορτώθηκαν.</p>'});
 }
 """
@@ -727,6 +746,15 @@ def build_index_html():
 <option value="s">Κατά βαθμολογία</option>
 <option value="v">Κατά ποσό ανάθεσης</option>
 </select>
+<select id="fyear" aria-label="Έτος">
+<option value="">Όλα τα έτη</option>
+</select>
+<select id="fproc" aria-label="Διαδικασία">
+<option value="">Όλες οι διαδικασίες</option>
+<option value="neg">Διαπραγμάτευση χωρίς δημοσίευση</option>
+<option value="open">Ανοικτή</option>
+<option value="summary">Συνοπτική</option>
+</select>
 <span class="count" id="count"></span>
 </div>
 
@@ -748,13 +776,22 @@ def build_index_html():
 def build_municipality_index_html(summaries):
     cards = []
     for m in summaries:
+        if m["n_tenders"] < 3:
+            continue
         conc = m["top3_share"]
-        if conc >= 0.7:
-            badge = f'<span class="conc-badge conc-hi">Συγκέντρωση {conc*100:.0f}%</span>'
-        elif conc >= 0.5:
-            badge = f'<span class="conc-badge conc-mid">Συγκέντρωση {conc*100:.0f}%</span>'
+        n_tenders = m["n_tenders"]
+        if n_tenders >= 5:
+            if conc >= 0.7:
+                badge = f'<span class="conc-badge conc-hi">Συγκέντρωση {conc*100:.0f}%</span>'
+            elif conc >= 0.5:
+                badge = f'<span class="conc-badge conc-mid">Συγκέντρωση {conc*100:.0f}%</span>'
+            else:
+                badge = f'<span class="conc-badge conc-lo">Συγκέντρωση {conc*100:.0f}%</span>'
         else:
-            badge = f'<span class="conc-badge conc-lo">Συγκέντρωση {conc*100:.0f}%</span>'
+            badge = ""
+        neg_pct = m.get("neg_pct", 0)
+        neg_badge = (f'<span class="conc-badge conc-hi" title="Ποσοστό διαπραγμάτευσης χωρίς δημοσίευση">'
+                     f'Διαπραγμ. {neg_pct*100:.0f}%</span>') if neg_pct >= 0.15 else ""
         cards.append(f"""<a href="/cy-spending-watch/municipality/{esc(m['slug'])}.html" class="muni-card">
 <p class="muni-name">{esc(m['name'])}</p>
 <div class="muni-stats">
@@ -762,7 +799,7 @@ def build_municipality_index_html(summaries):
 <div class="muni-stat"><span class="l">Αναθέσεις</span><span class="r">{m['n_tenders']:,}</span></div>
 <div class="muni-stat"><span class="l">Κορυφαίος ανάδοχος</span><span class="r" style="font-size:13px;text-align:right;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{esc(m['top_supplier'][:40])}</span></div>
 </div>
-{badge}
+{badge}{neg_badge}
 </a>""")
 
     body = f"""
@@ -856,7 +893,7 @@ fetch(`../data/muni/${SLUG}.json`).then(r=>r.json()).then(d=>{
       const est=r.e>0?eur(r.e):'—';
       const winnersHtml=(r.ww&&r.ww.length>1)?r.ww.map(w=>`<span style="display:block">${esc(w)}</span>`).join(''):esc(r.w||'—');
       return `<article class="case" tabindex="0"><div>${sc}</div><div><p class="auth">${esc(r.a)}</p><p class="ttl">${esc(r.t)}</p><ul class="why">${r.f.map(f=>`<li class="${f[0]==='d'?'d':''}">${esc(why(f))}</li>`).join('')}</ul><div class="meta"><span>Ανάθεση <b>${eur(r.v)}</b></span><span>Εκτίμηση <b>${est}</b></span><span><b>${dt(r.d)}</b></span></div>
-<div class="more"><h3 style="font-size:13px;font-weight:700;margin:0 0 8px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em">Πλήρη στοιχεία</h3><dl class="detail-dl"><dt>Ανάδοχος</dt><dd>${winnersHtml}</dd><dt>Διαδικασία</dt><dd>${esc(r.p||'—')}</dd><dt>Είδος σύμβασης</dt><dd>${esc(r.ct||'—')}</dd><dt>Κωδικός CPV</dt><dd>${esc(r.cpv||'—')}</dd><dt>Χρηματοδότηση ΕΕ</dt><dd>${r.eu&&r.eu.toLowerCase().includes('ναι')?'<span style="color:#2a9d5c;font-weight:700">Ναι</span>':'Όχι / άγνωστο'}</dd><dt>Αρ. CfT</dt><dd>${esc(r.i||'—')}</dd></dl></div>
+<div class="more"><h3 style="font-size:13px;font-weight:700;margin:0 0 8px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em">Πλήρη στοιχεία</h3><dl class="detail-dl"><dt>Ανάδοχος</dt><dd>${winnersHtml}</dd><dt>Διαδικασία</dt><dd>${esc(r.p||'—')}</dd><dt>Είδος σύμβασης</dt><dd>${esc(r.ct||'—')}</dd><dt>Κωδικός CPV</dt><dd>${esc(r.cpv||'—')}</dd><dt>Χρηματοδότηση ΕΕ</dt><dd>${r.eu&&r.eu.toLowerCase().includes('ναι')?'<span style="color:#2a9d5c;font-weight:700">Ναι</span>':'Όχι / άγνωστο'}</dd><dt>Αρ. CfT</dt><dd>${esc(r.i||'—')}</dd></dl>${r.eproc?`<div class="acts" style="margin-top:10px"><a href="${esc(r.eproc)}" target="_blank" rel="noopener" class="btn" style="text-decoration:none">Έγγραφα eProcurement ↗</a></div>`:''}</div>
 </div></article>`;
     }).join('');
     document.getElementById('cases').addEventListener('click',e=>{const c=e.target.closest('.case');if(c)c.classList.toggle('open')});
@@ -1265,7 +1302,7 @@ fetch(`../data/supplier/${SLUG}.json`).then(r=>r.json()).then(d=>{
       const sc=`<div class="score${r.s>=25?' hi':''}"><b>${r.s}</b><small>/100</small></div>`;
       const est=r.e>0?eur(r.e):'—';
       return `<article class="case" tabindex="0"><div>${sc}</div><div><p class="auth">${esc(r.a)}</p><p class="ttl">${esc(r.t)}</p><ul class="why">${r.f.map(f=>`<li>${esc(why(f))}</li>`).join('')}</ul><div class="meta"><span>Ανάθεση <b>${eur(r.v)}</b></span><span>Εκτίμηση <b>${est}</b></span><span><b>${dt(r.d)}</b></span></div>
-<div class="more"><h3 style="font-size:13px;font-weight:700;margin:0 0 8px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em">Πλήρη στοιχεία</h3><dl class="detail-dl"><dt>Αναθέτουσα αρχή</dt><dd>${esc(r.a||'—')}</dd><dt>Διαδικασία</dt><dd>${esc(r.p||'—')}</dd><dt>Είδος σύμβασης</dt><dd>${esc(r.ct||'—')}</dd><dt>Κωδικός CPV</dt><dd>${esc(r.cpv||'—')}</dd><dt>Χρηματοδότηση ΕΕ</dt><dd>${r.eu&&r.eu.toLowerCase().includes('ναι')?'<span style="color:#2a9d5c;font-weight:700">Ναι</span>':'Όχι / άγνωστο'}</dd><dt>Αρ. CfT</dt><dd>${esc(r.i||'—')}</dd></dl></div>
+<div class="more"><h3 style="font-size:13px;font-weight:700;margin:0 0 8px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em">Πλήρη στοιχεία</h3><dl class="detail-dl"><dt>Αναθέτουσα αρχή</dt><dd>${esc(r.a||'—')}</dd><dt>Διαδικασία</dt><dd>${esc(r.p||'—')}</dd><dt>Είδος σύμβασης</dt><dd>${esc(r.ct||'—')}</dd><dt>Κωδικός CPV</dt><dd>${esc(r.cpv||'—')}</dd><dt>Χρηματοδότηση ΕΕ</dt><dd>${r.eu&&r.eu.toLowerCase().includes('ναι')?'<span style="color:#2a9d5c;font-weight:700">Ναι</span>':'Όχι / άγνωστο'}</dd><dt>Αρ. CfT</dt><dd>${esc(r.i||'—')}</dd></dl>${r.eproc?`<div class="acts" style="margin-top:10px"><a href="${esc(r.eproc)}" target="_blank" rel="noopener" class="btn" style="text-decoration:none">Έγγραφα eProcurement ↗</a></div>`:''}</div>
 </div></article>`;
     }).join('');
     document.getElementById('sup-cases').addEventListener('click',e=>{const c=e.target.closest('.case');if(c)c.classList.toggle('open')});

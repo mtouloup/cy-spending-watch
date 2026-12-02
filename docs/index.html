@@ -35,6 +35,15 @@
 <option value="s">Κατά βαθμολογία</option>
 <option value="v">Κατά ποσό ανάθεσης</option>
 </select>
+<select id="fyear" aria-label="Έτος">
+<option value="">Όλα τα έτη</option>
+</select>
+<select id="fproc" aria-label="Διαδικασία">
+<option value="">Όλες οι διαδικασίες</option>
+<option value="neg">Διαπραγμάτευση χωρίς δημοσίευση</option>
+<option value="open">Ανοικτή</option>
+<option value="summary">Συνοπτική</option>
+</select>
 <span class="count" id="count"></span>
 </div>
 
@@ -50,7 +59,7 @@
 </main>
 <footer class="footer">
 <p>Δεδομένα: <a href="https://data.gov.cy/el/dataset/780">data.gov.cy</a>, Γενικό Λογιστήριο, άδεια CC BY 4.0.
-Τελευταία ενημέρωση: 01/12/2026. <a href="/cy-spending-watch/method.html">Μεθοδολογία</a> ·
+Τελευταία ενημέρωση: 02/12/2026. <a href="/cy-spending-watch/method.html">Μεθοδολογία</a> ·
 <a href="https://github.com/mtouloup/cy-spending-watch/issues">Αναφορά προβλήματος</a>.</p>
 <p class="disclaimer">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.</p>
 </footer>
@@ -98,9 +107,17 @@ function bars(){
 }
 function rows(){
   const q=$('q').value.trim().toLowerCase();
+  const yr=$('fyear').value;
+  const proc=$('fproc').value;
   let r=ALL.filter(x=>view==='err'?x.x:!x.x);
   if(sig&&view==='sig')r=r.filter(x=>x.f.some(f=>f[0]===sig));
   if(q)r=r.filter(x=>(x.a+' '+x.w+' '+x.t+' '+x.i).toLowerCase().includes(q));
+  if(yr)r=r.filter(x=>x.d&&x.d.startsWith(yr));
+  if(proc){
+    if(proc==='neg')r=r.filter(x=>x.p&&x.p.includes('Διαπραγμάτευση'));
+    else if(proc==='open')r=r.filter(x=>x.p&&x.p.includes('Ανοικτή'));
+    else if(proc==='summary')r=r.filter(x=>x.p&&x.p.includes('Συνοπτική'));
+  }
   const k=$('sort').value;
   r=[...r].sort(k==='v'?(a,b)=>b.v-a.v:k==='d'?(a,b)=>b.d.localeCompare(a.d):(a,b)=>b.s-a.s||b.v-a.v);
   return r;
@@ -148,7 +165,7 @@ function card(r){
   <dt>Χρηματοδότηση ΕΕ</dt><dd>${euHtml}</dd>
   <dt>Αρ. CfT</dt><dd>${esc(r.i)}</dd>
 </dl>
-<div class="acts"><button class="btn cp" data-i="${esc(r.i)}">Αντιγραφή αρ. CfT</button></div>
+<div class="acts"><button class="btn cp" data-i="${esc(r.i)}">Αντιγραφή αρ. CfT</button>${r.eproc?`<a href="${esc(r.eproc)}" target="_blank" rel="noopener" class="btn" style="text-decoration:none;margin-left:8px">Έγγραφα eProcurement ↗</a>`:''}</div>
 </div>
 </div></article>`;
 }
@@ -164,6 +181,8 @@ $('tab-err').addEventListener('click',()=>setView('err'));
 $('sig').addEventListener('click',e=>{const b=e.target.closest('.sbar');if(!b)return;sig=sig===b.dataset.k?null:b.dataset.k;shown=30;bars();render()});
 $('q').addEventListener('input',()=>{shown=30;render()});
 $('sort').addEventListener('change',()=>{shown=30;render()});
+$('fyear').addEventListener('change',()=>{shown=30;render()});
+$('fproc').addEventListener('change',()=>{shown=30;render()});
 $('moreBtn').addEventListener('click',()=>{shown+=30;render()});
 $('list').addEventListener('click',e=>{
   const cp=e.target.closest('.cp');
@@ -173,7 +192,10 @@ $('list').addEventListener('click',e=>{
 });
 $('list').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.classList.contains('case')){e.preventDefault();e.target.classList.toggle('open')}});
 fetch('data/cases.json').then(r=>r.json()).then(d=>{
-  window._META=d.meta;ALL=d.cases;kpis();bars();render();
+  window._META=d.meta;ALL=d.cases;
+  const years=[...new Set(d.cases.filter(c=>c.d).map(c=>c.d.slice(0,4)))].sort().reverse();
+  const yr=$('fyear');years.forEach(y=>{const o=document.createElement('option');o.value=y;o.textContent=y;yr.appendChild(o)});
+  kpis();bars();render();
 }).catch(()=>{$('list').innerHTML='<p class="empty">Τα δεδομένα δεν φορτώθηκαν.</p>'});
 }
 </script>
