@@ -113,10 +113,10 @@
   },
   "2026": {
     "title": "Δημόσιες Συμβάσεις που Κατακυρώθηκαν 2026",
-    "url": "https://data.gov.cy/sites/default/files/1-1-2026%2031-10-2026%20%20StatisticsReportMonthlyCfTsAwarded.csv",
-    "bytes": 3689535,
-    "sha256": "a1f641052c94b8d292e4f0b38f47fbc461dcbfc6b8297cc5c497c23adffd2ac5",
-    "fetched": "2026-11-29T1305Z",
-    "previous_sha256": null
+    "url": "https://data.gov.cy/sites/default/files/1.1.2026%20-30.11.2026%20%20StatisticsReportMonthlyCfTsAwarded.csv",
+    "bytes": 4164508,
+    "sha256": "5773d80d45a7cf42681e54025c225e2825a4abdea2c68685fdc20003224a74b8",
+    "fetched": "2026-12-03T0035Z",
+    "previous_sha256": "a1f641052c94b8d292e4f0b38f47fbc461dcbfc6b8297cc5c497c23adffd2ac5"
   }
 }
