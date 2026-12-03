@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ανάδοχος · Δημόσιες Συμβάσεις Κύπρου</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;500;600;800&display=swap">
+<link rel="stylesheet" href="../style.css">
+<script>const SR="";</script>
+<script>const SLUG="charalampos-pastos-ltd";</script>
+</head>
+<body>
+<nav class="nav" id="site-nav"><a href="/" class="nav-brand">Πού πάει το δημόσιο χρήμα;</a><button class="nav-burger" aria-label="Μενού" aria-expanded="false" onclick="var n=document.getElementById('site-nav'),o=n.classList.toggle('open');this.setAttribute('aria-expanded',o);this.textContent=o?'✕':'☰'">☰</button><div class="nav-links" id="nav-links"><a href="/" class="nav-link">Σήματα ελέγχου</a><a href="/municipality/" class="nav-link">Δήμοι</a><a href="/map.html" class="nav-link">Χάρτης</a><a href="/supplier/" class="nav-link active">Ανάδοχοι</a><a href="/loyalty.html" class="nav-link">Μακροχρόνιες Σχέσεις</a><a href="/patterns.html" class="nav-link">Ευρήματα</a><a href="/overview.html" class="nav-link">Τα χρήματά μας</a><a href="/eu-funds.html" class="nav-link">ΕΕ Χρηματοδοτήσεις</a><a href="/data-issues.html" class="nav-link">Λάθη δεδομένων</a><a href="/method.html" class="nav-link">Μεθοδολογία</a><a href="/suggest.html" class="nav-link">Πρότεινε</a></div><script>document.getElementById("nav-links").addEventListener("click",function(e){if(e.target.classList.contains("nav-link")){var n=document.getElementById("site-nav");n.classList.remove("open");var b=n.querySelector(".nav-burger");if(b){b.textContent="☰";b.setAttribute("aria-expanded","false");}}});</script></nav>
+<main>
+<div class="wrap">
+
+<div class="page-header">
+<h1 class="page-title" id="sup-name">Φόρτωση…</h1>
+<div class="kpis" id="kpis"></div>
+</div>
+
+<h2 class="section">Τρόπος ανάθεσης</h2>
+<div id="proc-split"></div>
+
+<h2 class="section">Αναθέτουσες αρχές</h2>
+<div id="by-auth"><p style="color:var(--mute)">Φόρτωση…</p></div>
+
+<h2 class="section">Αναθέσεις ανά έτος</h2>
+<div id="by-year"></div>
+
+<h2 class="section" id="cpv-heading">Κατηγορίες CPV</h2>
+<div id="cpv-breakdown"><p style="color:var(--mute)">Φόρτωση…</p></div>
+
+<h2 class="section">Πρόσφατες αναθέσεις <span id="recent-year-label" style="color:var(--cu)"></span></h2>
+<div style="margin-bottom:8px"><span id="auth-filter-chip" onclick="setActiveAuth(activeAuth)" style="display:none;cursor:pointer;background:var(--cu);color:var(--bg);padding:3px 10px;border-radius:12px;font-size:13px;font-weight:600"></span></div>
+<div id="recent-list"><p style="color:var(--mute)">Φόρτωση…</p></div>
+
+<h2 class="section">Σήματα ελέγχου</h2>
+<div class="list" id="sup-cases"><p style="color:var(--mute)">Φόρτωση…</p></div>
+<p class="note">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.</p>
+
+</div>
+</main>
+<footer class="footer">
+<p>Δεδομένα: <a href="https://data.gov.cy/el/dataset/780">data.gov.cy</a>, Γενικό Λογιστήριο, άδεια CC BY 4.0.
+Τελευταία ενημέρωση: 03/12/2026. <a href="/method.html">Μεθοδολογία</a> ·
+<a href="https://github.com/mtouloup/cy-spending-watch/issues">Αναφορά προβλήματος</a>.</p>
+<p class="disclaimer">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.</p>
+<p style="margin-top:8px">Developed by <a href="https://menova.digital" target="_blank" rel="noopener">Menova Digital</a></p>
+</footer>
+<script>
+{
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur=n=>{if(!n||n===0)return'—';return'€'+Math.round(n).toLocaleString('el-GR')};
+const pct=n=>Math.round(n*100)+'%';
+const dt=s=>{if(!s)return'—';const[y,m,d]=s.split('-');return d+'/'+m+'/'+y};
+const why=f=>{switch(f[0]){
+  case 'o':return 'Ανάθεση '+f[1]+'% πάνω από εκτίμηση';
+  case 'n':return 'Διαπραγμάτευση χωρίς δημοσίευση'+(f[1]==='1'?' (φάρμακο)':'');
+  case 'w':return 'Ανοικτός με '+f[1]+' ημέρες για προσφορές';
+  case 'c':return f[1]+' αναθέσεις, '+f[2]+'% δαπάνης φορέα';
+  case 's':return '3+ συνοπτικές, ίδιος ανάδοχος + CPV, 60 ημέρες';
+  case 'd':return f[1]?'Λάθος καταχώρισης: '+f[1]+'×':'Χωρίς εκτίμηση';
+}return f[0]};
+
+const CPV_LABELS={
+  '03':' Γεωργία / Αλιεία','09':'Καύσιμα','14':'Ορυκτά','15':'Τρόφιμα','18':'Ένδυση',
+  '22':'Έντυπα','24':'Χημικά','30':'Η/Υ & Γραφείο','31':'Ηλεκτρολογικά','32':'Ηλεκτρονικά',
+  '33':'Ιατρικός εξοπλισμός','34':'Οχήματα','35':'Ασφάλεια','37':'Αθλητικά','38':'Όργανα',
+  '39':'Έπιπλα','41':'Νερό','42':'Βιομηχανικά μηχανήματα','43':'Μηχανήματα ορυχείων',
+  '44':'Κατασκευαστικά υλικά','45':'Κατασκευές','48':'Λογισμικό','50':'Συντήρηση',
+  '51':'Εγκατάσταση','55':'Εστίαση','60':'Μεταφορές','63':'Υποστήριξη μεταφορών',
+  '64':'Τηλεπικοινωνίες','65':'Δημόσια δίκτυα','66':'Χρηματοπιστωτικές υπηρεσίες',
+  '70':'Ακίνητα','71':'Αρχιτεκτονική / Μηχανική','72':'ΤΠΕ υπηρεσίες','73':'Έρευνα & ανάπτυξη',
+  '75':'Δημόσια διοίκηση','76':'Πετρέλαιο & αέριο','77':'Δασοκομία / Κηπουρική',
+  '79':'Επαγγελματικές υπηρεσίες','80':'Εκπαίδευση','85':'Υγεία','90':'Αποκομιδή',
+  '92':'Πολιτισμός','98':'Λοιπές υπηρεσίες'
+};
+const cpvLabel=c=>{const p=String(c).substring(0,2);return CPV_LABELS[p]||c};
+
+let activeYear=null;
+let activeAuth=null;
+let recentData=[];
+
+function renderRecent(){
+  const el=document.getElementById('recent-list');
+  if(!el) return;
+  let rows=recentData;
+  if(activeYear) rows=rows.filter(r=>r.y===activeYear);
+  if(activeAuth) rows=rows.filter(r=>r.a===activeAuth);
+  const authLbl=document.getElementById('recent-auth-label');
+  if(authLbl) authLbl.textContent=activeAuth?' — '+activeAuth:'';
+  const yearLbl=document.getElementById('recent-year-label');
+  if(yearLbl) yearLbl.textContent=activeYear?' '+activeYear:'';
+  if(!rows.length){el.innerHTML='<p style="color:var(--mute)">Δεν βρέθηκαν αναθέσεις'+(activeAuth?' από '+activeAuth:'')+(activeYear?' για '+activeYear:'')+' .</p>';return;}
+  const procLabel=p=>{if(!p)return'';if(p.includes('Διαπραγμάτευση'))return'<span class="badge neg-badge">Διαπραγμ.</span>';if(p.includes('Ανοικτή'))return'<span class="badge">Ανοικτή</span>';return'';};
+  el.innerHTML='<table class="data"><thead><tr><th>Ημερομηνία</th><th>Αντικείμενο</th><th>Αναθέτουσα αρχή</th><th class="num">Ποσό</th><th>Διαδικασία</th></tr></thead><tbody>'+
+    rows.map(r=>`<tr><td>${dt(r.d)}</td><td>${esc(r.t||'—')}</td><td>${esc(r.a)}</td><td class="num">${eur(r.v)}</td><td>${procLabel(r.p)}</td></tr>`).join('')+
+    '</tbody></table>';
+}
+
+function setActiveAuth(name){
+  activeAuth=(activeAuth===name)?null:name;
+  document.querySelectorAll('#by-auth tr[data-auth]').forEach(tr=>{
+    tr.style.background=(activeAuth&&tr.dataset.auth===activeAuth)?'var(--cu2)':'';
+  });
+  const chip=document.getElementById('auth-filter-chip');
+  if(chip){
+    chip.textContent=activeAuth?'× '+activeAuth:'';
+    chip.style.display=activeAuth?'inline-block':'none';
+  }
+  renderRecent();
+  if(activeAuth){
+    document.getElementById('recent-list').scrollIntoView({behavior:'smooth',block:'nearest'});
+  }
+}
+
+fetch(`../data/supplier/${SLUG}.json`).then(r=>r.json()).then(d=>{
+  document.getElementById('sup-name').textContent=d.name;
+  document.title=d.name+' · Δημόσιες Συμβάσεις Κύπρου';
+
+  const soloBadge=d.solo_client?`<span class="conc-badge conc-hi" title="Πάνω από ${Math.round(d.top_share*100)}% των εσόδων από έναν φορέα">Ένας πελάτης ${Math.round(d.top_share*100)}%</span>`:'';
+  document.getElementById('kpis').innerHTML=[
+    [eur(d.total),'Σύνολο αναθέσεων'],
+    [d.n_tenders.toLocaleString('el-GR'),'Αναθέσεις'],
+    [d.n_authorities,'Αναθέτουσες αρχές'],
+  ].map(k=>'<div class="kpi"><b>'+esc(k[0])+'</b><span>'+esc(k[1])+'</span></div>').join('')+
+  (soloBadge?`<div style="display:flex;align-items:center">${soloBadge}</div>`:'');
+
+  // Procedure split
+  const pb=d.proc_breakdown||{};
+  const negPct=Math.round((pb.neg||0)*100);
+  const openPct=Math.round((pb.open||0)*100);
+  const otherPct=100-negPct-openPct;
+  const procEl=document.getElementById('proc-split');
+  if(procEl&&(negPct+openPct+otherPct>0)){
+    procEl.innerHTML=`<div style="display:flex;height:18px;border-radius:4px;overflow:hidden;margin:8px 0;max-width:420px">
+      ${openPct>0?`<div style="width:${openPct}%;background:#2a9d5c" title="Ανοικτή ${openPct}%"></div>`:''}
+      ${negPct>0?`<div style="width:${negPct}%;background:var(--warn)" title="Διαπραγμάτευση ${negPct}%"></div>`:''}
+      ${otherPct>0?`<div style="width:${otherPct}%;background:var(--mute)" title="Άλλη ${otherPct}%"></div>`:''}
+    </div>
+    <div style="display:flex;gap:16px;font-size:12px;color:var(--mute)">
+      ${openPct>0?`<span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#2a9d5c;margin-right:4px"></i>Ανοικτή ${openPct}%</span>`:''}
+      ${negPct>0?`<span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--warn);margin-right:4px"></i>Διαπραγμάτευση ${negPct}%</span>`:''}
+      ${otherPct>0?`<span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--mute);margin-right:4px"></i>Άλλη ${otherPct}%</span>`:''}
+    </div>`;
+  }
+
+  const maxAuth=Math.max(...d.by_authority.map(x=>x.total),1);
+  document.getElementById('by-auth').innerHTML='<p style="font-size:12px;color:var(--mute);margin:4px 0 8px">Κάντε κλικ σε μια αρχή για να φιλτράρετε τις πρόσφατες αναθέσεις</p>'+
+    '<table class="data"><thead><tr><th>#</th><th>Αναθέτουσα αρχή</th><th class="num">Ποσό</th><th class="num">Αναθέσεις</th><th></th></tr></thead><tbody>'+
+    d.by_authority.map((s,i)=>`<tr data-auth="${esc(s.name)}" style="cursor:pointer" title="Φίλτρο: ${esc(s.name)}"><td>${i+1}</td><td>${esc(s.name)}</td><td class="num">${eur(s.total)}</td><td class="num">${s.n}</td><td><div class="bar-cell"><div class="bar"><i style="width:${(s.total/maxAuth*100).toFixed(1)}%"></i></div></div></td></tr>`).join('')+
+    '</tbody></table>';
+  document.getElementById('by-auth').addEventListener('click',e=>{
+    const tr=e.target.closest('tr[data-auth]');
+    if(tr) setActiveAuth(tr.dataset.auth);
+  });
+
+  if(d.by_year && Object.keys(d.by_year).length){
+    const years=Object.keys(d.by_year).map(Number).sort();
+    const maxY=Math.max(...years.map(y=>d.by_year[y]),1);
+    document.getElementById('by-year').innerHTML=
+      '<p style="font-size:12px;color:var(--mute);margin:4px 0 8px">Κάντε κλικ σε ένα έτος για να φιλτράρετε τις πρόσφατες αναθέσεις</p>'+
+      '<div id="year-bars" style="display:flex;align-items:flex-end;gap:4px;height:80px;margin-top:4px">'+
+      years.map(y=>{
+        const h=Math.round(d.by_year[y]/maxY*72);
+        return`<div class="yr-bar" data-y="${y}" title="${y}: ${eur(d.by_year[y])}" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer"><div class="yr-bar-fill" style="width:100%;background:var(--cu);border-radius:3px 3px 0 0;height:${h}px;transition:opacity 0.15s"></div><span style="font-size:10px;color:var(--mute)">${String(y).slice(2)}</span></div>`;
+      }).join('')+
+      '</div>';
+    document.getElementById('year-bars').addEventListener('click',e=>{
+      const bar=e.target.closest('.yr-bar');
+      if(!bar)return;
+      const y=Number(bar.dataset.y);
+      activeYear=(activeYear===y)?null:y;
+      document.querySelectorAll('.yr-bar-fill').forEach(el=>{
+        const py=Number(el.closest('.yr-bar').dataset.y);
+        el.style.opacity=(activeYear===null||py===activeYear)?'1':'0.3';
+      });
+      const lbl=document.getElementById('recent-year-label');
+      if(lbl) lbl.textContent=activeYear?` — ${activeYear}`:'';
+      renderRecent();
+    });
+  } else {
+    document.getElementById('by-year').innerHTML='';
+  }
+
+  // CPV breakdown
+  const cpvEl=document.getElementById('cpv-breakdown');
+  if(cpvEl && d.cpv_breakdown && d.cpv_breakdown.length){
+    const maxCpv=Math.max(...d.cpv_breakdown.map(x=>x.total),1);
+    cpvEl.innerHTML='<div style="display:flex;flex-direction:column;gap:6px">'+
+      d.cpv_breakdown.map(c=>`<div style="display:grid;grid-template-columns:180px 1fr 90px;align-items:center;gap:8px;font-size:13px">
+        <span style="color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(c.cpv)}">${esc(cpvLabel(c.cpv))}</span>
+        <div style="background:var(--border);border-radius:3px;height:10px"><div style="width:${(c.total/maxCpv*100).toFixed(1)}%;background:var(--cu);border-radius:3px;height:100%"></div></div>
+        <span class="num" style="font-size:12px">${eur(c.total)}</span>
+      </div>`).join('')+
+    '</div>';
+  } else if(cpvEl){
+    cpvEl.style.display='none';
+    const hd=document.getElementById('cpv-heading');
+    if(hd) hd.style.display='none';
+  }
+
+  // Recent contracts — read #auth= hash pre-filter from URL (set by municipality links)
+  recentData=d.recent||[];
+  const hashAuth=decodeURIComponent((location.hash.match(/[#&]auth=([^&]*)/)||[])[1]||'');
+  if(hashAuth){
+    activeAuth=hashAuth;
+    const chip=document.getElementById('auth-filter-chip');
+    if(chip){chip.textContent='× '+activeAuth;chip.style.display='inline-block';}
+  }
+  renderRecent();
+  if(activeAuth){
+    setTimeout(()=>document.getElementById('recent-list').scrollIntoView({behavior:'smooth',block:'nearest'}),200);
+  }
+
+  if(d.cases && d.cases.length){
+    document.getElementById('sup-cases').innerHTML=d.cases.map(r=>{
+      const sc=`<div class="score${r.s>=25?' hi':''}"><b>${r.s}</b><small>/100</small></div>`;
+      const est=r.e>0?eur(r.e):'—';
+      return `<article class="case" tabindex="0"><div>${sc}</div><div><p class="auth">${esc(r.a)}</p><p class="ttl">${esc(r.t)}</p><ul class="why">${r.f.map(f=>`<li>${esc(why(f))}</li>`).join('')}</ul><div class="meta"><span>Ανάθεση <b>${eur(r.v)}</b></span><span>Εκτίμηση <b>${est}</b></span><span><b>${dt(r.d)}</b></span></div>
+<div class="more"><h3 style="font-size:13px;font-weight:700;margin:0 0 8px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em">Πλήρη στοιχεία</h3><dl class="detail-dl"><dt>Αναθέτουσα αρχή</dt><dd>${esc(r.a||'—')}</dd><dt>Διαδικασία</dt><dd>${esc(r.p||'—')}</dd><dt>Είδος σύμβασης</dt><dd>${esc(r.ct||'—')}</dd><dt>Κωδικός CPV</dt><dd>${esc(r.cpv||'—')}</dd><dt>Χρηματοδότηση ΕΕ</dt><dd>${r.eu&&r.eu.toLowerCase().includes('ναι')?'<span style="color:#2a9d5c;font-weight:700">Ναι</span>':'Όχι / άγνωστο'}</dd><dt>Αρ. CfT</dt><dd>${esc(r.i||'—')}</dd></dl>${r.eproc?`<div class="acts" style="margin-top:10px"><a href="${esc(r.eproc)}" target="_blank" rel="noopener" class="btn" style="text-decoration:none">Έγγραφα eProcurement ↗</a></div>`:''}</div>
+</div></article>`;
+    }).join('');
+    document.getElementById('sup-cases').addEventListener('click',e=>{const c=e.target.closest('.case');if(c)c.classList.toggle('open')});
+  } else {
+    document.getElementById('sup-cases').innerHTML='<p style="color:var(--mute)">Δεν βρέθηκαν σήματα ελέγχου γι\' αυτόν τον ανάδοχο.</p>';
+  }
+}).catch(()=>{ document.getElementById('sup-name').textContent='Σφάλμα φόρτωσης'; });
+}
+</script>
+</body>
+</html>
