@@ -9,6 +9,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 SITE_ROOT = os.environ.get("SITE_ROOT", "")
+CONTACT_EMAIL = os.environ.get("CONTACT_EMAIL", "")
 
 ROOT = Path(__file__).parent
 DATA = ROOT / "data"
@@ -2169,12 +2170,12 @@ def build_suggest_html():
     repo = "https://github.com/mtouloup/cy-spending-watch"
     body = f"""
 <h1 class="page-title">Πρότεινε λειτουργία</h1>
-<p style="max-width:620px;color:var(--mute);margin-bottom:24px">
+<p style="max-width:620px;color:var(--mute);margin-bottom:28px">
 Έχεις ιδέα για κάτι που θα ήθελες να βλέπεις εδώ; Γράψε μια σύντομη περιγραφή
 και θα μελετηθεί για μελλοντική ανάπτυξη.
 </p>
 
-<div class="card" style="max-width:620px">
+<div class="card" style="max-width:620px;margin-bottom:16px">
   <label style="display:block;font-weight:600;margin-bottom:6px" for="sg-title">Τίτλος αιτήματος</label>
   <input id="sg-title" type="text" placeholder="π.χ. Φίλτρο ανά CPV κωδικό"
          style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--bd);border-radius:6px;font-size:14px;background:var(--bg);color:var(--tx)">
@@ -2183,26 +2184,36 @@ def build_suggest_html():
   <textarea id="sg-body" rows="5" placeholder="Τι θα ήθελες να κάνεις ή να βλέπεις;"
             style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--bd);border-radius:6px;font-size:14px;resize:vertical;background:var(--bg);color:var(--tx)"></textarea>
 
-  <div style="margin-top:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-    <button id="sg-btn" class="btn-primary"
-            style="padding:10px 22px;font-size:14px;font-weight:600;cursor:pointer;
-                   background:var(--cu);color:#fff;border:none;border-radius:6px">
-      Υποβολή μέσω GitHub
-    </button>
-    <span style="color:var(--mute);font-size:12px">Θα ανοίξει ένα νέο GitHub Issue.</span>
-  </div>
-</div>
-
-<div style="margin-top:28px;max-width:620px;color:var(--mute);font-size:13px">
-  <p>Εναλλακτικά, μπορείς να
-  <a href="{repo}/issues" target="_blank" rel="noopener">ανοίξεις Issue απευθείας στο GitHub</a>.</p>
+  <p style="margin:20px 0 12px;font-weight:600;font-size:14px">Πώς θέλεις να το στείλεις;</p>
+  <button id="sg-submit" style="margin-top:16px;padding:11px 28px;font-size:14px;font-weight:600;
+          cursor:pointer;background:var(--cu);color:#fff;border:none;border-radius:6px">
+    Αποστολή →
+  </button>
+  <span id="sg-msg" style="display:none;margin-left:14px;font-size:14px"></span>
 </div>
 
 <script>
-document.getElementById('sg-btn').addEventListener('click',function(){{
-  const t=encodeURIComponent(document.getElementById('sg-title').value.trim()||'Αίτημα λειτουργίας');
-  const b=encodeURIComponent(document.getElementById('sg-body').value.trim()||'(χωρίς περιγραφή)');
-  window.open('{repo}/issues/new?labels=feature-request&title='+t+'&body='+b,'_blank');
+document.getElementById('sg-submit').addEventListener('click',function(){{
+  const btn=this, msg=document.getElementById('sg-msg');
+  const title=document.getElementById('sg-title').value.trim()||'Αίτημα λειτουργίας';
+  const body=document.getElementById('sg-body').value.trim()||'(χωρίς περιγραφή)';
+  btn.disabled=true; btn.textContent='Αποστολή…';
+  fetch('/api/suggest',{{method:'POST',headers:{{'Content-Type':'application/json'}},
+    body:JSON.stringify({{title,body}})
+  }}).then(r=>r.json()).then(d=>{{
+    if(d.url){{
+      msg.style.display='inline';
+      msg.style.color='var(--ok,#2a7a2a)';
+      msg.innerHTML='Καταχωρήθηκε! <a href="'+d.url+'" target="_blank" rel="noopener">Δες το Issue →</a>';
+      btn.style.display='none';
+    }} else {{
+      throw new Error(d.error||'error');
+    }}
+  }}).catch(()=>{{
+    btn.disabled=false; btn.textContent='Αποστολή →';
+    msg.style.display='inline'; msg.style.color='var(--err,#c0392b)';
+    msg.textContent='Κάτι πήγε στραβά. Δοκίμασε ξανά ή άνοιξε Issue στο GitHub.';
+  }});
 }});
 </script>
 """
