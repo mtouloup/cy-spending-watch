@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Σήματα ελέγχου δημοσίων συμβάσεων Κύπρου · Δημόσιες Συμβάσεις Κύπρου</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;500;600;800&display=swap">
+<link rel="stylesheet" href="style.css">
+<script>const SR="";</script>
+
+</head>
+<body>
+<nav class="nav" id="site-nav"><a href="/" class="nav-brand">Πού πάει το δημόσιο χρήμα;</a><button class="nav-burger" aria-label="Μενού" aria-expanded="false" onclick="var n=document.getElementById('site-nav'),o=n.classList.toggle('open');this.setAttribute('aria-expanded',o);this.textContent=o?'✕':'☰'">☰</button><div class="nav-links" id="nav-links"><a href="/" class="nav-link">Αρχική</a><a href="/municipality/" class="nav-link">Δήμοι</a><a href="/contracts.html" class="nav-link">Αναθέσεις</a><a href="/supplier/" class="nav-link">Ανάδοχοι</a><a href="/method.html" class="nav-link">Πληροφορίες</a></div><script>document.getElementById("nav-links").addEventListener("click",function(e){if(e.target.classList.contains("nav-link")){var n=document.getElementById("site-nav");n.classList.remove("open");var b=n.querySelector(".nav-burger");if(b){b.textContent="☰";b.setAttribute("aria-expanded","false");}}});</script></nav>
+<main>
+<div class="wrap">
+
+<div class="page-header hero-cols">
+<div>
+<h1 class="page-title">Σήματα ελέγχου δημοσίων συμβάσεων</h1>
+<p class="page-sub">Αναθέσεις της Κυπριακής Δημοκρατίας 2009–σήμερα, βαθμολογημένες ως προς το τι αξίζει να ελεγχθεί πρώτα.</p>
+</div>
+<div class="kpis" id="kpis"><p style="color:var(--mute);font-size:14px">Φόρτωση…</p></div>
+</div>
+
+<div class="tabs" role="group" aria-label="Προβολή">
+<button class="tab" id="tab-sig" aria-pressed="true">Σήματα ελέγχου</button>
+<button class="tab" id="tab-err" aria-pressed="false">Πιθανά λάθη δεδομένων</button>
+</div>
+
+<div class="sig" id="sig"></div>
+
+<div class="tools">
+<input type="search" id="q" placeholder="Αναζήτηση φορέα, αναδόχου ή τίτλου" aria-label="Αναζήτηση">
+<select id="sort" aria-label="Ταξινόμηση">
+<option value="d" selected>Πιο πρόσφατες</option>
+<option value="s">Κατά βαθμολογία</option>
+<option value="v">Κατά ποσό ανάθεσης</option>
+</select>
+<select id="fyear" aria-label="Έτος">
+<option value="">Όλα τα έτη</option>
+</select>
+<select id="fproc" aria-label="Διαδικασία">
+<option value="">Όλες οι διαδικασίες</option>
+<option value="neg">Διαπραγμάτευση χωρίς δημοσίευση</option>
+<option value="open">Ανοικτή</option>
+<option value="summary">Συνοπτική</option>
+</select>
+<span class="count" id="count"></span>
+</div>
+
+<div class="list" id="list"><p class="empty">Φόρτωση…</p></div>
+<div class="load"><button class="btn" id="moreBtn" hidden>Περισσότερες υποθέσεις</button></div>
+
+<p class="note">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.
+Πηγή: <a href="https://data.gov.cy/el/dataset/780">data.gov.cy</a>, Γενικό Λογιστήριο, CC BY 4.0.
+Τα δεδομένα δεν περιέχουν αριθμό προσφορών.
+<a href="method.html">Μεθοδολογία →</a></p>
+
+</div>
+</main>
+<footer class="footer">
+<p>Δεδομένα: <a href="https://data.gov.cy/el/dataset/780">data.gov.cy</a>, Γενικό Λογιστήριο, άδεια CC BY 4.0.
+Τελευταία ενημέρωση: 03/12/2026. <a href="/method.html">Μεθοδολογία</a> ·
+<a href="https://github.com/mtouloup/cy-spending-watch/issues">Αναφορά προβλήματος</a>.</p>
+<p class="disclaimer">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.</p>
+<p style="margin-top:8px">Developed by <a href="https://menova.digital" target="_blank" rel="noopener">Menova Digital</a></p>
+</footer>
+<script>
+{
+const SIG={
+  o:{l:'Ανάθεση πάνω από την εκτίμηση'},
+  n:{l:'Διαπραγμάτευση χωρίς δημοσίευση'},
+  c:{l:'Συγκέντρωση σε έναν ανάδοχο'},
+  s:{l:'Πιθανός κατακερματισμός'},
+  w:{l:'Πολύ σύντομη προθεσμία'}
+};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur=n=>'€'+Math.round(n).toLocaleString('el-GR');
+const dt=s=>{if(!s)return'—';const[y,m,d]=s.split('-');return d+'/'+m+'/'+y};
+const why=f=>{switch(f[0]){
+  case 'o':return 'Ανάθεση '+f[1]+'% πάνω από την εκτίμηση';
+  case 'n':return 'Διαπραγμάτευση χωρίς δημοσίευση'+(f[1]==='1'?' (φάρμακο, συνήθως μοναδικός προμηθευτής)':'');
+  case 'w':return 'Ανοικτός διαγωνισμός με μόνο '+f[1]+' ημέρες για προσφορές';
+  case 'c':return 'Ο ανάδοχος έχει '+f[1]+' αναθέσεις και το '+f[2]+'% της δαπάνης του φορέα';
+  case 's':return '3+ συνοπτικές αναθέσεις στον ίδιο ανάδοχο, ίδια κατηγορία CPV, μέσα σε 60 ημέρες';
+  case 'd':return f[1]?'Πιθανό λάθος καταχώρισης: η ανάθεση είναι '+f[1]+'× την εκτίμηση':'Δεν δηλώθηκε εκτίμηση για μεγάλη ανάθεση';
+}return f[0]};
+
+let ALL=[],view='sig',sig=null,shown=30;
+const $=id=>document.getElementById(id);
+const META=window._META||{total:0,as_of:''};
+
+function kpis(){
+  const flagged=ALL.filter(r=>!r.x).length,errs=ALL.filter(r=>r.x).length,
+        multi=ALL.filter(r=>!r.x&&r.f.length>=2).length;
+  $('kpis').innerHTML=[
+    [META.total.toLocaleString('el-GR'),'διαγωνισμοί (σύνολο)'],
+    [flagged.toLocaleString('el-GR'),'με σήμα ελέγχου',1],
+    [multi,'με 2+ σήματα'],
+    [errs,'πιθανά λάθη δεδομένων']
+  ].map(k=>'<div class="kpi'+(k[2]?' hot':'')+'"><b>'+esc(k[0])+'</b><span>'+esc(k[1])+'</span></div>').join('');
+}
+function bars(){
+  if(view==='err'){$('sig').innerHTML='';return}
+  const base=ALL.filter(r=>!r.x);
+  const cnt=Object.fromEntries(Object.keys(SIG).map(k=>[k,base.filter(r=>r.f.some(f=>f[0]===k)).length]));
+  const max=Math.max(...Object.values(cnt),1);
+  $('sig').innerHTML=Object.keys(SIG).map(k=>`<button class="sbar" data-k="${k}" aria-pressed="${sig===k}"><span class="lab">${esc(SIG[k].l)}</span><span class="n">${cnt[k].toLocaleString('el-GR')}</span><span class="tr"><i style="width:${(cnt[k]/max*100).toFixed(1)}%"></i></span></button>`).join('');
+}
+function rows(){
+  const q=$('q').value.trim().toLowerCase();
+  const yr=$('fyear').value;
+  const proc=$('fproc').value;
+  let r=ALL.filter(x=>view==='err'?x.x:!x.x);
+  if(sig&&view==='sig')r=r.filter(x=>x.f.some(f=>f[0]===sig));
+  if(q)r=r.filter(x=>(x.a+' '+x.w+' '+x.t+' '+x.i).toLowerCase().includes(q));
+  if(yr)r=r.filter(x=>x.d&&x.d.startsWith(yr));
+  if(proc){
+    if(proc==='neg')r=r.filter(x=>x.p&&x.p.includes('Διαπραγμάτευση'));
+    else if(proc==='open')r=r.filter(x=>x.p&&x.p.includes('Ανοικτή'));
+    else if(proc==='summary')r=r.filter(x=>x.p&&x.p.includes('Συνοπτική'));
+  }
+  const k=$('sort').value;
+  r=[...r].sort(k==='v'?(a,b)=>b.v-a.v:k==='d'?(a,b)=>b.d.localeCompare(a.d):(a,b)=>b.s-a.s||b.v-a.v);
+  return r;
+}
+function card(r){
+  const sc=r.x?'<div class="score err" aria-label="Πιθανό λάθος">!</div>':
+    `<div class="score${r.s>=25?' hi':''}"><b>${r.s}</b><small>/100</small></div>`;
+  const est=r.e>0?eur(r.e):'—';
+  // All winners list
+  const winnersHtml=(r.ww&&r.ww.length>1)
+    ?r.ww.map(w=>`<span style="display:block">${esc(w)}</span>`).join('')
+    :esc(r.w||'—');
+  // CPV label (first 8 chars)
+  const cpvHtml=r.cpv?`${esc(r.cpv.slice(0,8))}`:' —';
+  // Date published + submission deadline
+  const pubHtml=r.pub?dt(r.pub.slice(0,10).replace(/\//g,'-').replace(/(\d{2})-(\d{2})-(\d{4})/,'$3-$2-$1')):'—';
+  const dlHtml=r.dl?dt(r.dl.slice(0,10).replace(/\//g,'-').replace(/(\d{2})-(\d{2})-(\d{4})/,'$3-$2-$1')):'—';
+  // EU funding
+  const euHtml=r.eu&&r.eu.toLowerCase().includes('ναι')?'<span style="color:#2a9d5c;font-weight:700">Ναι</span>':'Όχι / άγνωστο';
+  // threshold
+  const thrHtml=r.thr?esc(r.thr):'—';
+  // number of winners
+  const nwHtml=r.nw||'—';
+  return `<article class="case" tabindex="0" data-i="${esc(r.i)}">${sc}<div>
+<p class="auth">${esc(r.a)}</p><p class="ttl">${esc(r.t)}</p>
+<ul class="why">${r.f.map(f=>`<li class="${f[0]==='d'?'d':''}">${esc(why(f))}</li>`).join('')}</ul>
+<div class="meta"><span>Ανάθεση <b>${eur(r.v)}</b></span><span>Εκτίμηση <b>${est}</b></span><span><b>${dt(r.d)}</b></span></div>
+<div class="more">
+<h3 style="font-size:14px;font-weight:700;margin:0 0 10px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em">Πλήρη στοιχεία σύμβασης</h3>
+<dl class="detail-dl">
+  <dt>Ανάδοχος / Ανάδοχοι</dt><dd>${winnersHtml}</dd>
+  <dt>Αριθμός αναδόχων</dt><dd>${nwHtml}</dd>
+  <dt>Αναθέτουσα αρχή</dt><dd>${esc(r.a)}</dd>
+  <dt>Είδος αρχής</dt><dd>${esc(r.ca||'—')}</dd>
+  <dt>Αντικείμενο σύμβασης</dt><dd>${esc(r.t||'—')}</dd>
+  <dt>Είδος σύμβασης</dt><dd>${esc(r.ct||'—')}</dd>
+  <dt>Κωδικός CPV</dt><dd>${cpvHtml}</dd>
+  <dt>Διαδικασία ανάθεσης</dt><dd>${esc(r.p||'—')}</dd>
+  <dt>Ανώτατο / Κατώτατο όριο</dt><dd>${thrHtml}</dd>
+  <dt>Εκτιμώμενη αξία</dt><dd>${est}</dd>
+  <dt>Αξία ανάθεσης</dt><dd><b>${eur(r.v)}</b></dd>
+  <dt>Ημ/νία ανάθεσης</dt><dd>${dt(r.d)}</dd>
+  <dt>Ημ/νία δημοσίευσης</dt><dd>${pubHtml}</dd>
+  <dt>Προθεσμία υποβολής</dt><dd>${dlHtml}</dd>
+  <dt>Χρηματοδότηση ΕΕ</dt><dd>${euHtml}</dd>
+  <dt>Αρ. CfT</dt><dd>${esc(r.i)}</dd>
+</dl>
+<div class="acts"><button class="btn cp" data-i="${esc(r.i)}">Αντιγραφή αρ. CfT</button>${r.eproc?`<a href="${esc(r.eproc)}" target="_blank" rel="noopener" class="btn" style="text-decoration:none;margin-left:8px">Έγγραφα eProcurement ↗</a>`:''}</div>
+</div>
+</div></article>`;
+}
+function render(){
+  const r=rows();
+  $('count').textContent=r.length.toLocaleString('el-GR')+(r.length===1?' υπόθεση':' υποθέσεις');
+  $('list').innerHTML=r.length?r.slice(0,shown).map(card).join(''):'<p class="empty">Καμία υπόθεση με αυτά τα φίλτρα.</p>';
+  $('moreBtn').hidden=r.length<=shown;
+}
+function setView(v){view=v;sig=null;shown=30;$('tab-sig').setAttribute('aria-pressed',v==='sig');$('tab-err').setAttribute('aria-pressed',v==='err');bars();render()}
+$('tab-sig').addEventListener('click',()=>setView('sig'));
+$('tab-err').addEventListener('click',()=>setView('err'));
+$('sig').addEventListener('click',e=>{const b=e.target.closest('.sbar');if(!b)return;sig=sig===b.dataset.k?null:b.dataset.k;shown=30;bars();render()});
+$('q').addEventListener('input',()=>{shown=30;render()});
+$('sort').addEventListener('change',()=>{shown=30;render()});
+$('fyear').addEventListener('change',()=>{shown=30;render()});
+$('fproc').addEventListener('change',()=>{shown=30;render()});
+$('moreBtn').addEventListener('click',()=>{shown+=30;render()});
+$('list').addEventListener('click',e=>{
+  const cp=e.target.closest('.cp');
+  if(cp){e.stopPropagation();try{navigator.clipboard.writeText(cp.dataset.i).then(()=>{cp.textContent='Αντιγράφηκε'},()=>{cp.textContent=cp.dataset.i})}catch(_){cp.textContent=cp.dataset.i}return}
+  if(e.target.closest('a'))return;
+  const c=e.target.closest('.case');if(c)c.classList.toggle('open');
+});
+$('list').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.classList.contains('case')){e.preventDefault();e.target.classList.toggle('open')}});
+fetch('data/cases.json').then(r=>r.json()).then(d=>{
+  window._META=d.meta;ALL=d.cases;
+  const years=[...new Set(d.cases.filter(c=>c.d).map(c=>c.d.slice(0,4)))].sort().reverse();
+  const yr=$('fyear');years.forEach(y=>{const o=document.createElement('option');o.value=y;o.textContent=y;yr.appendChild(o)});
+  kpis();bars();render();
+}).catch(()=>{$('list').innerHTML='<p class="empty">Τα δεδομένα δεν φορτώθηκαν.</p>'});
+}
+</script>
+</body>
+</html>
