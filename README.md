@@ -2,7 +2,7 @@
 
 **Πού πάει το δημόσιο χρήμα στην Κύπρο;** — a public transparency site that shows Cypriot citizens who receives public money, from which contracting authority, and which awards deserve a closer look.
 
-Live site: **[cy-spending-watch.vercel.app](https://cy-spending-watch.vercel.app)**
+Live site: **[cyspend.cy](https://cyspend.cy)**
 
 ---
 
@@ -87,7 +87,7 @@ For the Vercel deployment the `SITE_ROOT` environment variable should be empty (
 
 ## Suggest a feature
 
-Use the [Suggest a feature](https://cy-spending-watch.vercel.app/suggest.html) page on the site — no GitHub account needed.
+Use the [Suggest a feature](https://cyspend.cy/suggest.html) page on the site — no GitHub account needed.
 
 ---
 
