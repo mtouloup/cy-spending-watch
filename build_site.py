@@ -522,19 +522,13 @@ h2.section:first-of-type{border-top:none;padding-top:0;margin-top:0}
 GOOGLE_FONTS = '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;500;600;800&display=swap">'
 
 
-def nav_html(active="feed"):
+def nav_html(active="contracts"):
     items = [
-        ("feed", f"{SITE_ROOT}/", "Σήματα ελέγχου"),
+        ("home", f"{SITE_ROOT}/", "Αρχική"),
         ("municipalities", f"{SITE_ROOT}/municipality/", "Δήμοι"),
-        ("map", f"{SITE_ROOT}/map.html", "Χάρτης"),
+        ("contracts", f"{SITE_ROOT}/contracts.html", "Αναθέσεις"),
         ("suppliers", f"{SITE_ROOT}/supplier/", "Ανάδοχοι"),
-        ("loyalty", f"{SITE_ROOT}/loyalty.html", "Μακροχρόνιες Σχέσεις"),
-        ("patterns", f"{SITE_ROOT}/patterns.html", "Ευρήματα"),
-        ("overview", f"{SITE_ROOT}/overview.html", "Τα χρήματά μας"),
-        ("eu-funds", f"{SITE_ROOT}/eu-funds.html", "ΕΕ Χρηματοδοτήσεις"),
-        ("data-issues", f"{SITE_ROOT}/data-issues.html", "Λάθη δεδομένων"),
-        ("method", f"{SITE_ROOT}/method.html", "Μεθοδολογία"),
-        ("suggest", f"{SITE_ROOT}/suggest.html", "Πρότεινε"),
+        ("method", f"{SITE_ROOT}/method.html", "Πληροφορίες"),
     ]
     links = "".join(
         f'<a href="{href}" class="nav-link{" active" if k == active else ""}">{label}</a>'
@@ -557,7 +551,7 @@ def nav_html(active="feed"):
     )
 
 
-def page_shell(title, body, active_nav="feed", *, extra_head="", extra_foot="", root_rel=""):
+def page_shell(title, body, active_nav="contracts", *, extra_head="", extra_foot="", root_rel=""):
     css_path = f"{root_rel}style.css"
     return f"""<!DOCTYPE html>
 <html lang="el">
@@ -2220,6 +2214,70 @@ document.getElementById('sg-submit').addEventListener('click',function(){{
     return page_shell("Πρότεινε λειτουργία", body, active_nav="suggest")
 
 
+def build_landing_html(overview):
+    grand_total = overview.get("grand_total", 0)
+    total_eur = eur(grand_total)
+
+    body = f"""
+<div class="landing-hero">
+  <h1 class="landing-title">Πού πάει το δημόσιο<br>χρήμα στην Κύπρο;</h1>
+  <p class="landing-sub">Δες ποιος παίρνει δημόσιες συμβάσεις, από ποιον φορέα, και ποιες αναθέσεις αξίζουν ένα δεύτερο βλέμμα — με δεδομένα ανοιχτής πρόσβασης από το 2009.</p>
+  <div class="landing-stat">
+    <strong>{total_eur}</strong>
+    <span>σε αναθέσεις από το 2009</span>
+  </div>
+</div>
+
+<div class="landing-cards">
+  <a href="{SITE_ROOT}/municipality/" class="landing-card">
+    <div class="lc-label">Ο δήμος μου</div>
+    <div class="lc-desc">Τι συμβάσεις έκανε ο δήμος σου; Ποιοι ανάδοχοι επαναλαμβάνονται κάθε χρόνο;</div>
+    <div class="lc-cta">Αναζήτηση δήμου →</div>
+  </a>
+  <a href="{SITE_ROOT}/contracts.html" class="landing-card">
+    <div class="lc-label">Αξιοσημείωτες αναθέσεις</div>
+    <div class="lc-desc">Αναθέσεις που αξίζουν ένα δεύτερο βλέμμα — ψηλές αμοιβές, σύντομες προθεσμίες, διαπραγματεύσεις.</div>
+    <div class="lc-cta">Δες τη λίστα →</div>
+  </a>
+  <a href="{SITE_ROOT}/supplier/" class="landing-card">
+    <div class="lc-label">Ποιος παίρνει τα περισσότερα;</div>
+    <div class="lc-desc">Αναζήτησε ανάδοχο ανά όνομα — δες το ιστορικό του και σε ποιους φορείς εμφανίζεται.</div>
+    <div class="lc-cta">Αναζήτηση αναδόχου →</div>
+  </a>
+</div>
+
+<div class="landing-how">
+  <p>Δεδομένα: <a href="https://data.gov.cy/el/dataset/780" target="_blank" rel="noopener">data.gov.cy</a>,
+  Γενικό Λογιστήριο, άδεια CC BY 4.0. Ενημερώνεται νυχτερινά.
+  <a href="{SITE_ROOT}/method.html">Πώς λειτουργεί η βαθμολόγηση →</a></p>
+</div>
+"""
+    extra_head = """
+<style>
+.landing-hero{text-align:center;padding:64px 20px 52px;max-width:720px;margin:0 auto}
+.landing-title{font-size:clamp(28px,5vw,46px);font-weight:800;line-height:1.15;margin:0 0 20px;color:var(--ink)}
+.landing-sub{font-size:clamp(15px,2.3vw,19px);color:var(--mute);max-width:560px;margin:0 auto 36px;line-height:1.65}
+.landing-stat{margin-top:4px}
+.landing-stat strong{display:block;font-size:clamp(32px,5vw,46px);font-weight:800;color:var(--cu);line-height:1;font-variant-numeric:tabular-nums}
+.landing-stat span{display:block;font-size:15px;color:var(--mute);margin-top:6px}
+.landing-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px;max-width:960px;margin:0 auto 52px}
+.landing-card{display:block;background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:28px 24px;text-decoration:none;color:var(--ink);transition:border-color .15s,box-shadow .15s}
+.landing-card:hover{border-color:var(--cu);box-shadow:0 4px 20px rgba(0,0,0,.08);text-decoration:none}
+.lc-label{font-size:19px;font-weight:800;margin-bottom:10px}
+.lc-desc{font-size:14px;color:var(--mute);line-height:1.65;margin-bottom:18px}
+.lc-cta{font-size:14px;font-weight:600;color:var(--cu)}
+.landing-how{max-width:640px;margin:0 auto 40px;text-align:center;color:var(--mute);font-size:14px;line-height:1.7}
+.landing-how a{color:var(--ink);font-weight:600}
+@media(max-width:600px){
+  .landing-hero{padding:40px 16px 36px}
+  .landing-cards{gap:12px}
+  .landing-card{padding:22px 18px}
+}
+</style>
+"""
+    return page_shell("Αρχική", body, active_nav="home", extra_head=extra_head)
+
+
 # ── main ──────────────────────────────────────────────────────────────────────
 
 def main():
@@ -2278,7 +2336,8 @@ def main():
     print(f"  {len(suppliers)} suppliers")
 
     print("Generating HTML pages…")
-    (DOCS / "index.html").write_text(build_index_html(), encoding="utf-8")
+    (DOCS / "index.html").write_text(build_landing_html(overview), encoding="utf-8")
+    (DOCS / "contracts.html").write_text(build_index_html(), encoding="utf-8")
     (DOCS / "municipality" / "index.html").write_text(
         build_municipality_index_html(munis), encoding="utf-8")
     for m in munis:
