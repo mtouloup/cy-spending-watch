@@ -10,6 +10,9 @@ from datetime import datetime, timezone
 
 SITE_ROOT = os.environ.get("SITE_ROOT", "")
 CONTACT_EMAIL = os.environ.get("CONTACT_EMAIL", "")
+SITE_URL = "https://cyspend.cy"
+DEFAULT_DESC = ("Δες πού πάει το δημόσιο χρήμα στην Κύπρο — αναθέσεις δημοσίων "
+                "συμβάσεων 2009–σήμερα, ανά δήμο, ανάδοχο και αναθέτουσα αρχή.")
 
 ROOT = Path(__file__).parent
 DATA = ROOT / "data"
@@ -551,14 +554,32 @@ def nav_html(active="contracts"):
     )
 
 
-def page_shell(title, body, active_nav="contracts", *, extra_head="", extra_foot="", root_rel=""):
+def page_shell(title, body, active_nav="contracts", *,
+               description="", canonical="", extra_head="", extra_foot="", root_rel=""):
     css_path = f"{root_rel}style.css"
+    desc = esc(description or DEFAULT_DESC)
+    full_title = esc(title) + " · CySpend"
+    canon = canonical or SITE_URL
+    og_image = f"{SITE_URL}/og-image.png"
     return f"""<!DOCTYPE html>
 <html lang="el">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{esc(title)} · Δημόσιες Συμβάσεις Κύπρου</title>
+<title>{full_title}</title>
+<meta name="description" content="{desc}">
+<link rel="canonical" href="{canon}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CySpend">
+<meta property="og:title" content="{full_title}">
+<meta property="og:description" content="{desc}">
+<meta property="og:url" content="{canon}">
+<meta property="og:locale" content="el_CY">
+<meta property="og:image" content="{og_image}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{full_title}">
+<meta name="twitter:description" content="{desc}">
+<meta name="twitter:image" content="{og_image}">
 {GOOGLE_FONTS}
 <link rel="stylesheet" href="{css_path}">
 <script>const SR={json.dumps(SITE_ROOT)};</script>
@@ -767,8 +788,11 @@ def build_index_html():
 <a href="method.html">Μεθοδολογία →</a></p>
 """
     return page_shell(
-        "Σήματα ελέγχου δημοσίων συμβάσεων Κύπρου",
-        body, "feed",
+        "Αξιοσημείωτες αναθέσεις",
+        body, "contracts",
+        description=("Αναθέσεις δημοσίων συμβάσεων Κύπρου βαθμολογημένες κατά σημεία ελέγχου — "
+                     "υψηλές αμοιβές, σύντομες προθεσμίες, διαπραγματεύσεις χωρίς δημοσίευση."),
+        canonical=f"{SITE_URL}/contracts.html",
         extra_foot=f"<script>{CASE_JS}</script>",
     )
 
@@ -828,7 +852,12 @@ document.getElementById('muni-filter').addEventListener('blur',function(){{this.
 Ο Δήμος Πάφου εμφανίζει π.χ. μόνο ~€181k για το 2026, ενώ η πραγματική δαπάνη είναι πολύ μεγαλύτερη.
 Δήμοι που συγχωνεύθηκαν το 2024 εμφανίζονται με το ιστορικό τους όνομα.</p>
 """
-    return page_shell("Δήμοι", body, "municipalities", root_rel="../")
+    return page_shell("Δήμοι", body, "municipalities",
+                      description=("Δες τις δημόσιες συμβάσεις ανά Κυπριακό δήμο — "
+                                   "ποιοι ανάδοχοι επαναλαμβάνονται, πόσα δαπανώνται "
+                                   "και ποιες αναθέσεις αξίζουν έλεγχο."),
+                      canonical=f"{SITE_URL}/municipality/",
+                      root_rel="../")
 
 
 def build_municipality_page_html(slug):
@@ -922,6 +951,9 @@ fetch(`../data/muni/${SLUG}.json`).then(r=>r.json()).then(d=>{
 """
     return page_shell(
         "Δήμος", body, "municipalities",
+        description=("Δημόσιες συμβάσεις δήμου Κύπρου — σύνολο αναθέσεων, "
+                     "κορυφαίοι ανάδοχοι και σήματα ελέγχου από το 2009."),
+        canonical=f"{SITE_URL}/municipality/{slug}.html",
         extra_head=extra_head,
         extra_foot=f"<script>{muni_js}</script>",
         root_rel="../",
@@ -1127,6 +1159,9 @@ def build_supplier_index_html():
 <button id="smoreBtn" class="more-btn" hidden>Περισσότερα</button>
 """
     return page_shell("Ανάδοχοι", body, "suppliers",
+                      description=("Αναζήτησε ανάδοχο δημοσίων συμβάσεων Κύπρου — "
+                                   "δες το ιστορικό αναθέσεων και σε ποιους φορείς εμφανίζεται."),
+                      canonical=f"{SITE_URL}/supplier/",
                       extra_foot=f"<script>{SUPPLIER_INDEX_JS}</script>",
                       root_rel="../")
 
@@ -1343,6 +1378,9 @@ def build_supplier_page_html(slug):
 <p class="note">Η βαθμολογία δείχνει τι αξίζει να ελεγχθεί πρώτα· δεν αποτελεί απόδειξη παρατυπίας.</p>
 """
     return page_shell("Ανάδοχος", body, "suppliers",
+                      description=("Ιστορικό δημοσίων συμβάσεων αναδόχου — "
+                                   "αναθέσεις ανά φορέα, έτος και κατηγορία CPV."),
+                      canonical=f"{SITE_URL}/supplier/{slug}.html",
                       extra_head=extra_head,
                       extra_foot=f"<script>{SUPPLIER_PAGE_JS}</script>",
                       root_rel="../")
@@ -1388,7 +1426,10 @@ def build_overview_html(overview):
 <p class="note">Αφαιρούνται οι καταχωρίσεις με προφανή λάθη (π.χ. ανάθεση 112× την εκτίμηση).
 Τα δεδομένα αφορούν αναθέσεις, όχι πληρωμές· η Κύπρος δεν δημοσιεύει δεδομένα πληρωμών ανά σύμβαση.</p>
 """
-    return page_shell("Τα χρήματά μας", body, "overview")
+    return page_shell("Τα χρήματά μας", body, "overview",
+                      description=("Συνολική εικόνα δημοσίων δαπανών Κύπρου — "
+                                   "αναθέσεις ανά έτος, κορυφαίοι φορείς και μεγαλύτερες συμβάσεις."),
+                      canonical=f"{SITE_URL}/overview.html")
 
 
 def build_patterns_data(awards):
@@ -1650,6 +1691,9 @@ def build_patterns_html():
 .pct-cell.mid{color:var(--warn)}
 </style>"""
     return page_shell("Τι δείχνουν τα δεδομένα", body, "patterns",
+                      description=("Ευρήματα από ανάλυση δημοσίων συμβάσεων Κύπρου — "
+                                   "μοτίβα κατακερματισμού, συγκέντρωσης και διαπραγματεύσεων."),
+                      canonical=f"{SITE_URL}/patterns.html",
                       extra_head=extra_css,
                       extra_foot='<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>'
                                  f'<script>{PATTERNS_JS}</script>')
@@ -1867,6 +1911,9 @@ def build_loyalty_html():
 .pct-cell.mid{color:var(--warn)}
 </style>"""
     return page_shell("Μακροχρόνιες Σχέσεις", body, "loyalty",
+                      description=("Μακροχρόνιες σχέσεις αναδόχων με δημόσιους φορείς Κύπρου — "
+                                   "ζεύγη με 5+ χρόνια συνεχούς συνεργασίας."),
+                      canonical=f"{SITE_URL}/loyalty.html",
                       extra_head=extra_css,
                       extra_foot=f"<script>{LOYALTY_JS}</script>")
 
@@ -1909,7 +1956,10 @@ def build_data_issues_html(tenders):
 <p class="note">Κριτήρια αποκλεισμού: (α) ανάθεση &gt;20× την εκτίμηση, (β) ανάθεση ακριβώς 10× ή 100× την εκτίμηση (συχνά υποδηλώνει δεκαδικό λάθος),
 (γ) μεγάλη ανάθεση (&gt;€100k) χωρίς εκτίμηση. Πηγή: data.gov.cy.</p>
 """
-    return page_shell("Πιθανά λάθη δεδομένων", body, "data-issues")
+    return page_shell("Πιθανά λάθη δεδομένων", body, "data-issues",
+                      description=("Πιθανά λάθη στα δεδομένα δημοσίων συμβάσεων Κύπρου — "
+                                   "καταχωρίσεις που εντοπίστηκαν ως αριθμητικά ύποπτες."),
+                      canonical=f"{SITE_URL}/data-issues.html")
 
 
 METHOD_BODY = """
@@ -1957,7 +2007,10 @@ METHOD_BODY = """
 
 
 def build_method_html():
-    return page_shell("Μεθοδολογία", METHOD_BODY, "method")
+    return page_shell("Μεθοδολογία", METHOD_BODY, "method",
+                      description=("Πώς λειτουργεί το CySpend — μεθοδολογία βαθμολόγησης, "
+                                   "πηγές δεδομένων και ορισμοί σημάτων ελέγχου."),
+                      canonical=f"{SITE_URL}/method.html")
 
 
 # ── Concentration map ──────────────────────────────────────────────────────────
@@ -2049,6 +2102,9 @@ def build_map_html():
         "Χάρτης Συγκέντρωσης",
         body,
         active_nav="map",
+        description=("Χάρτης συγκέντρωσης δημοσίων συμβάσεων Κύπρου — "
+                     "δες ανά δήμο το μερίδιο των κορυφαίων αναδόχων."),
+        canonical=f"{SITE_URL}/map.html",
         extra_head=extra_head,
         extra_foot=f"<script>{MAP_JS}</script>",
     )
@@ -2156,6 +2212,9 @@ def build_kohesio_html():
         "ΕΕ Χρηματοδοτήσεις",
         body,
         active_nav="eu-funds",
+        description=("ΕΕ χρηματοδοτήσεις στην Κύπρο — διαρθρωτικά ταμεία 2014–2027, "
+                     "κορυφαίοι δικαιούχοι και έργα."),
+        canonical=f"{SITE_URL}/eu-funds.html",
         extra_foot=f"<script>{EU_FUNDS_JS}</script>",
     )
 
@@ -2211,7 +2270,10 @@ document.getElementById('sg-submit').addEventListener('click',function(){{
 }});
 </script>
 """
-    return page_shell("Πρότεινε λειτουργία", body, active_nav="suggest")
+    return page_shell("Πρότεινε λειτουργία", body, active_nav="suggest",
+                      description=("Πρότεινε νέα λειτουργία για το CySpend — "
+                                   "η ιδέα σου βοηθάει να βελτιωθεί η διαφάνεια στις δημόσιες συμβάσεις."),
+                      canonical=f"{SITE_URL}/suggest.html")
 
 
 def build_landing_html(overview):
@@ -2275,7 +2337,59 @@ def build_landing_html(overview):
 }
 </style>
 """
-    return page_shell("Αρχική", body, active_nav="home", extra_head=extra_head)
+    jsonld = json.dumps({
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "CySpend",
+        "url": SITE_URL,
+        "description": "Δες πού πάει το δημόσιο χρήμα στην Κύπρο.",
+        "inLanguage": "el",
+        "publisher": {
+            "@type": "Organization",
+            "name": "Menova Digital",
+            "url": "https://menova.digital",
+        },
+    }, ensure_ascii=False)
+    extra_head += f'\n<script type="application/ld+json">{jsonld}</script>'
+    return page_shell("Αρχική", body, active_nav="home",
+                      description=("Δες πού πάει το δημόσιο χρήμα στην Κύπρο. "
+                                   "Αναθέσεις δημοσίων συμβάσεων 2009–σήμερα — "
+                                   "ανά δήμο, ανάδοχο και αναθέτουσα αρχή."),
+                      canonical=SITE_URL,
+                      extra_head=extra_head)
+
+
+def build_sitemap(munis, suppliers):
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    pages = [
+        (f"{SITE_URL}/",               "1.0", "daily"),
+        (f"{SITE_URL}/contracts.html", "0.9", "daily"),
+        (f"{SITE_URL}/municipality/",  "0.8", "weekly"),
+        (f"{SITE_URL}/supplier/",      "0.8", "weekly"),
+        (f"{SITE_URL}/overview.html",  "0.7", "weekly"),
+        (f"{SITE_URL}/loyalty.html",   "0.6", "weekly"),
+        (f"{SITE_URL}/patterns.html",  "0.6", "weekly"),
+        (f"{SITE_URL}/eu-funds.html",  "0.6", "weekly"),
+        (f"{SITE_URL}/map.html",       "0.5", "weekly"),
+        (f"{SITE_URL}/method.html",    "0.6", "monthly"),
+        (f"{SITE_URL}/data-issues.html", "0.5", "weekly"),
+        (f"{SITE_URL}/suggest.html",   "0.4", "monthly"),
+    ]
+    for m in munis:
+        pages.append((f"{SITE_URL}/municipality/{m['slug']}.html", "0.6", "weekly"))
+    for s in suppliers:
+        pages.append((f"{SITE_URL}/supplier/{s['slug']}.html", "0.5", "weekly"))
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    ]
+    for url, priority, freq in pages:
+        lines.append(
+            f"  <url><loc>{url}</loc><lastmod>{today}</lastmod>"
+            f"<changefreq>{freq}</changefreq><priority>{priority}</priority></url>"
+        )
+    lines.append("</urlset>")
+    return "\n".join(lines)
 
 
 # ── main ──────────────────────────────────────────────────────────────────────
@@ -2370,6 +2484,12 @@ def main():
     (DOCS / "map.html").write_text(build_map_html(), encoding="utf-8")
 
     (DOCS / "suggest.html").write_text(build_suggest_html(), encoding="utf-8")
+
+    print("Building sitemap and robots.txt…")
+    (DOCS / "sitemap.xml").write_text(build_sitemap(munis, suppliers), encoding="utf-8")
+    (DOCS / "robots.txt").write_text(
+        f"User-agent: *\nAllow: /\n\nSitemap: {SITE_URL}/sitemap.xml\n",
+        encoding="utf-8")
 
     n_html = sum(1 for _ in DOCS.rglob("*.html"))
     n_json = sum(1 for _ in DOCS.rglob("*.json"))
